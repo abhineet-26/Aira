@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "outline-variant": "#c1c8c4", "on-error": "#ffffff", "secondary-fixed": "#b7efd4", "background": "#fbf9f0", "tertiary": "#2e1e00", "on-tertiary-fixed-variant": "#5f4100", "on-surface-variant": "#414845", "tertiary-fixed-dim": "#f2be61", "surface-tint": "#406659", "inverse-on-surface": "#f3f1e8", "secondary-container": "#b7efd4", "on-secondary-fixed-variant": "#19503d", "on-secondary": "#ffffff", "primary-fixed": "#c2ecdb", "surface-container": "#f0eee5", "on-tertiary-fixed": "#271900", "primary-fixed-dim": "#a6cfc0", "on-error-container": "#93000a", "surface-container-high": "#eae8df", "on-tertiary-container": "#c7983f", "primary-container": "#163d32", "primary": "#00271d", "on-primary-container": "#80a899", "inverse-primary": "#a6cfc0", "surface": "#fbf9f0", "secondary": "#346853", "surface-dim": "#dcdad1", "on-background": "#1b1c17", "error": "#ba1a1a", "surface-container-low": "#f6f4eb", "tertiary-container": "#4a3200", "inverse-surface": "#30312b", "secondary-fixed-dim": "#9bd2b9", "on-secondary-fixed": "#002116", "on-primary-fixed": "#002018", "surface-container-lowest": "#ffffff", "error-container": "#ffdad6", "on-surface": "#1b1c17", "on-secondary-container": "#3a6e59", "on-primary-fixed-variant": "#284e42", "surface-variant": "#e4e3da", "on-tertiary": "#ffffff", "tertiary-fixed": "#ffdeaa", "surface-bright": "#fbf9f0", "surface-container-highest": "#e4e3da", "outline": "#717975", "on-primary": "#ffffff" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "gutter-md": "1.5rem", "space-md": "1rem", "space-lg": "1.5rem", "margin-lg": "4rem", "space-xl": "2.5rem", "space-sm": "0.5rem", "gutter": "1rem", "space-xs": "0.25rem", "margin-md": "2.5rem", "margin": "1.25rem" }, "fontFamily": { "body-lg": ["Inter"], "label-md": ["Inter"], "label-sm": ["Inter"], "headline-sm": ["Plus Jakarta Sans"], "body-md": ["Inter"], "stat-display": ["Plus Jakarta Sans"], "display-lg-mobile": ["Plus Jakarta Sans"], "body-sm": ["Inter"], "headline-lg-mobile": ["Plus Jakarta Sans"], "display-lg": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"] }, "fontSize": { "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }], "label-md": ["13px", { "lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "600" }], "label-sm": ["11px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "600" }], "headline-sm": ["20px", { "lineHeight": "28px", "fontWeight": "600" }], "body-md": ["15px", { "lineHeight": "24px", "fontWeight": "400" }], "stat-display": ["44px", { "lineHeight": "48px", "letterSpacing": "-0.03em", "fontWeight": "700" }], "display-lg-mobile": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }], "headline-lg-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.015em", "fontWeight": "600" }], "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.03em", "fontWeight": "700" }], "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }] } } } };</script></head><body class="bg-surface font-body-md text-on-surface antialiased"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-low z-50 flex flex-col justify-between p-space-md shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="flex flex-col gap-space-lg"><div class="flex items-center gap-space-sm px-space-sm pt-space-xs"><img alt="Aira Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrCW3LshfOVK4Q7iuRLbdL40qrf9gws0Yoyu-0H73ZgYMf7coWkFnBR8EnNHqMCzALKDZ-xSf1OkzYUsBf-ch8CostqpEi3Z2jThTtGKVY-frDTm1Ip_xICdqX5xW5fpy2Hiiylwq0CrSWoijpPWPMsbhEZl97Lw6-Ye0J43MawsxVSYble8G9vI2baWTmXwfC6kvkdr8seQEtC-8_iQ4fM1dm_V25knooEy2D1X2Hs"/><div class="flex flex-col"><div class="flex items-center gap-space-xs"><span class="font-headline-sm text-headline-sm text-primary">Aira</span><span class="px-space-xs py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm uppercase tracking-wide">Companion</span></div><span class="font-label-sm text-label-sm text-on-surface-variant">Clean Air Intelligence</span></div></div><nav class="flex flex-col gap-space-xs px-space-xs" data-active-classes="bg-primary-container text-on-primary-container font-headline-sm"><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="today" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-xl">nest_eco_leaf</span><span class="font-body-md text-body-md font-medium">Today</span></div><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="routine-radar" href="#"><span class="material-symbols-outlined text-xl">radar</span><span class="font-body-md text-body-md font-medium">Routine Radar</span></a><a aria-current="page" class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl transition-all bg-primary-container text-on-primary-container font-headline-sm" data-path="indoor-air-coach" href="#"><span class="material-symbols-outlined text-xl">air</span><span class="font-body-md text-body-md font-medium">Indoor Air Coach</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="impact-receipts" href="#"><span class="material-symbols-outlined text-xl">receipt_long</span><span class="font-body-md text-body-md font-medium">Impact Receipts</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="neighbourhood-circle" href="#"><span class="material-symbols-outlined text-xl">nature_people</span><span class="font-body-md text-body-md font-medium">Neighbourhood Circle</span></a><a class="flex items-center justify-between px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="ask-aira" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-xl text-secondary">auto_awesome</span><span class="font-body-md text-body-md font-medium">Ask Aira</span></div><span class="px-space-xs py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">GenAI</span></a></nav></div><div class="flex flex-col gap-space-sm pt-space-md"><div class="p-space-sm rounded-xl bg-surface-container border border-surface-variant flex flex-col gap-space-xs"><div class="flex items-center justify-between"><span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Active Node</span><span class="flex items-center gap-1 font-label-sm text-label-sm text-secondary font-medium"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>Online</span></div><div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-lg text-primary">mode_fan</span><span class="font-body-sm text-body-sm text-on-surface font-medium truncate">Living Room Purifier</span></div><span class="font-label-sm text-label-sm text-on-surface-variant pl-6">Eco Active · 32 AQI</span></div><div class="flex flex-col gap-space-xs"><a class="flex items-center justify-between p-space-xs rounded-xl hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="settings-profile" href="#"><div class="flex items-center gap-space-sm"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCEoMmAtX-_VF9KdzY7NR9TCtT5WrKpac3LpJ-1DMLnDN6avlhHhTe22oLrBhFp9jS10UA5bzL0HyNcvzTRPtlteIwFVE3jBZcucy7FMRkGLm-zm3EzZyMAVn9DlL-PdIpVZSSZoB6Tcx0e4F-cWbqDYxhk8gJieQccLfRrpH7IB8Ie12mQ1UIQqov775eX39bqpaB23yBlBcTFfnwIPL1NaFwd8g6g8rhiD5xT6HA"/><div class="flex flex-col text-left"><span class="font-body-sm text-body-sm text-on-surface font-semibold truncate">Ananya Sharma</span><span class="font-label-sm text-label-sm text-on-surface-variant">Profile &amp; Settings</span></div></div><span class="material-symbols-outlined text-on-surface-variant text-lg">tune</span></a><a class="flex items-center justify-between px-space-sm py-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="onboarding-household-setup" href="#"><span class="font-label-sm text-label-sm">Onboarding / Household Setup</span><span class="material-symbols-outlined text-sm">arrow_forward</span></a></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 flex items-center justify-between px-space-xl"><div class="flex items-center gap-space-md"><img alt="Aira Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrCW3LshfOVK4Q7iuRLbdL40qrf9gws0Yoyu-0H73ZgYMf7coWkFnBR8EnNHqMCzALKDZ-xSf1OkzYUsBf-ch8CostqpEi3Z2jThTtGKVY-frDTm1Ip_xICdqX5xW5fpy2Hiiylwq0CrSWoijpPWPMsbhEZl97Lw6-Ye0J43MawsxVSYble8G9vI2baWTmXwfC6kvkdr8seQEtC-8_iQ4fM1dm_V25knooEy2D1X2Hs"/><span class="font-headline-sm text-headline-sm text-primary">Aira Workspace</span></div><div class="flex items-center gap-space-md"><div class="flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md"><span class="material-symbols-outlined text-sm text-secondary">cloud</span><span>Bengaluru Central · AQI 68</span></div><button class="flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors"><span class="material-symbols-outlined text-lg">notifications</span></button><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCEoMmAtX-_VF9KdzY7NR9TCtT5WrKpac3LpJ-1DMLnDN6avlhHhTe22oLrBhFp9jS10UA5bzL0HyNcvzTRPtlteIwFVE3jBZcucy7FMRkGLm-zm3EzZyMAVn9DlL-PdIpVZSSZoB6Tcx0e4F-cWbqDYxhk8gJieQccLfRrpH7IB8Ie12mQ1UIQqov775eX39bqpaB23yBlBcTFfnwIPL1NaFwd8g6g8rhiD5xT6HA"/></div></header><main class="relative pt-16 bg-surface w-full px-space-xl"><div class="flex flex-col w-full gap-space-xl pb-space-xl">
+<!-- Top Editorial Intro & Ventilation Status Strip -->
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-stretch">
+<!-- Left: Ventilation Guidance & Trajectory -->
+<div class="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-lg relative overflow-hidden">
+<div class="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-secondary-container/30 blur-2xl pointer-events-none"></div>
+<div class="flex flex-col gap-space-sm relative">
+<div class="flex items-center justify-between gap-space-md flex-wrap">
+<div class="flex items-center gap-space-xs">
+<span class="px-space-sm py-1 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm uppercase tracking-wider flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
+              Ventilation Window
+            </span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Outdoor: 68 AQI · Moderate</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Updated 2m ago</span>
+</div>
+<h2 class="font-headline-lg text-headline-lg text-primary mt-space-xs">
+          Keep windows closed until 14:00
+        </h2>
+<p class="font-body-md text-body-md text-on-surface-variant max-w-2xl">
+          Outdoor PM2.5 in Bengaluru Central is currently elevated (68 AQI). Hold natural cross-ventilation until afternoon thermal mixing drops outdoor levels below 40 AQI. Use your kitchen exhaust hood during cooking.
+        </p>
+</div>
+<!-- Inline SVG Ventilation Trajectory -->
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-primary">24h Outdoor vs. Indoor Forecast</span>
+<div class="flex items-center gap-space-md">
+<span class="flex items-center gap-1.5 font-label-sm text-label-sm text-on-surface-variant">
+<span class="w-2.5 h-0.5 bg-primary inline-block rounded-full"></span> Indoor
+            </span>
+<span class="flex items-center gap-1.5 font-label-sm text-label-sm text-on-surface-variant">
+<span class="w-2.5 h-0.5 bg-tertiary-fixed-dim inline-block rounded-full"></span> Outdoor
+            </span>
+</div>
+</div>
+<div class="w-full h-24">
+<svg class="w-full h-full overflow-visible" fill="none" viewbox="0 0 600 100" xmlns="http://www.w3.org/2000/svg">
+<line class="text-surface-variant" stroke="currentColor" stroke-dasharray="4 4" stroke-width="1" x1="0" x2="600" y1="25" y2="25"></line>
+<line class="text-surface-variant" stroke="currentColor" stroke-dasharray="4 4" stroke-width="1" x1="0" x2="600" y1="65" y2="65"></line>
+<!-- Outdoor curve -->
+<path class="text-tertiary-fixed-dim" d="M0 30 C 100 22, 180 28, 260 45 C 340 62, 420 75, 500 58 C 540 50, 575 42, 600 38" stroke="currentColor" stroke-linecap="round" stroke-width="2.5"></path>
+<!-- Indoor curve -->
+<path class="text-primary" d="M0 78 C 90 76, 170 72, 260 74 C 340 76, 420 70, 500 72 C 540 73, 575 70, 600 68" stroke="currentColor" stroke-linecap="round" stroke-width="2.5"></path>
+<!-- Optimal window highlight -->
+<rect class="text-secondary-container/30" fill="currentColor" height="80" rx="8" width="140" x="360" y="10"></rect>
+<text class="text-on-secondary-fixed-variant font-label-sm text-label-sm" fill="currentColor" x="372" y="24">Open Window 14:00–17:00</text>
+</svg>
+</div>
+<div class="flex justify-between font-label-sm text-label-sm text-on-surface-variant px-space-xs">
+<span>08:00</span>
+<span>11:00</span>
+<span class="text-secondary font-semibold">14:00</span>
+<span>17:00</span>
+<span>20:00</span>
+</div>
+</div>
+</div>
+<!-- Right: Botanical Photography & Scientific Note -->
+<div class="lg:col-span-5 bg-surface-container rounded-xl overflow-hidden shadow-sm flex flex-col justify-between">
+<div class="relative h-52 w-full overflow-hidden">
+<img alt="Indoor Monstera and Fiddle Leaf Fig" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida/ALJJyrCi368RlpTuIqoFnnQOX5gHZU_3Pkv__86M6hdFdVNO5rhg4HF5iX7QPWWhaKSnKXtJ_zB9ojkO3Ze7d9IibpkmX_K0vptGSXLMyrLCMTpGvAH2aJ_X78ChlbWElMkM0T_t4ZjX6ldNyeNsA43cP3FSX7He_b7SmdWj7kH4Z94IFz_EAZG5EcQEIk92gsqNsm04TobwIZnd04WC4fQWOWXMf51Rh_Y0_r4OxaveEhnl"/>
+<div class="absolute inset-0 bg-gradient-to-t from-primary/80 via-primary/20 to-transparent"></div>
+<div class="absolute bottom-space-md left-space-md right-space-md flex items-end justify-between">
+<div class="flex flex-col">
+<span class="font-label-sm text-label-sm text-primary-fixed uppercase tracking-wider">Botanical Note</span>
+<span class="font-headline-sm text-headline-sm text-on-primary">Greenery &amp; Air Science</span>
+</div>
+<span class="material-symbols-outlined text-primary-fixed text-2xl">eco</span>
+</div>
+</div>
+<div class="p-space-lg flex flex-col gap-space-sm">
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+          Indoor plants bring visual calm and gentle humidity, but <strong class="text-on-surface font-semibold">houseplants do not meaningfully filter PM2.5 or urban pollution</strong>. Rely on source control, timed ventilation, and HEPA filtration for clean air.
+        </p>
+<div class="flex items-center gap-space-sm pt-space-xs">
+<span class="px-space-sm py-1 rounded-full bg-surface-container-lowest text-on-surface-variant font-label-sm text-label-sm">Evidence-Based Guidance</span>
+<span class="px-space-sm py-1 rounded-full bg-surface-container-lowest text-on-surface-variant font-label-sm text-label-sm">ASHRAE Aligned</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Section 2: Indoor Air-Quality Overview (Measured vs Estimated vs Unavailable) -->
+<section class="flex flex-col gap-space-md">
+<div class="flex items-center justify-between flex-wrap gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">01 / Room Telemetry</span>
+<h3 class="font-headline-md text-headline-md text-primary">Indoor Air Overview</h3>
+</div>
+<div class="flex items-center gap-space-md flex-wrap">
+<span class="flex items-center gap-1.5 font-label-sm text-label-sm text-on-secondary-fixed-variant">
+<span class="w-2 h-2 rounded-full bg-secondary"></span> Measured
+        </span>
+<span class="flex items-center gap-1.5 font-label-sm text-label-sm text-on-tertiary-fixed-variant">
+<span class="w-2 h-2 rounded-full bg-tertiary-fixed-dim"></span> Estimated
+        </span>
+<span class="flex items-center gap-1.5 font-label-sm text-label-sm text-on-surface-variant">
+<span class="w-2 h-2 rounded-full bg-outline-variant"></span> Unavailable
+        </span>
+</div>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-space-md">
+<!-- Card 1: Measured -->
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-primary">Living Room</span>
+<span class="font-label-sm text-label-sm text-secondary flex items-center gap-1 mt-0.5">
+<span class="material-symbols-outlined text-sm">sensors</span>
+              Measured 2m ago
+            </span>
+</div>
+<span class="px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">Pure</span>
+</div>
+<div class="flex items-baseline gap-space-xs">
+<span class="font-stat-display text-stat-display text-primary">24</span>
+<span class="font-label-md text-label-md text-on-surface-variant">AQI</span>
+</div>
+<div class="flex items-center justify-between pt-space-xs bg-surface-container-low rounded-lg px-space-sm py-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant">PM2.5: 6 µg/m³</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">48% RH</span>
+</div>
+</div>
+<!-- Card 2: Measured -->
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-primary">Nursery</span>
+<span class="font-label-sm text-label-sm text-secondary flex items-center gap-1 mt-0.5">
+<span class="material-symbols-outlined text-sm">sensors</span>
+              Measured 1m ago
+            </span>
+</div>
+<span class="px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">Pure</span>
+</div>
+<div class="flex items-baseline gap-space-xs">
+<span class="font-stat-display text-stat-display text-primary">19</span>
+<span class="font-label-md text-label-md text-on-surface-variant">AQI</span>
+</div>
+<div class="flex items-center justify-between pt-space-xs bg-surface-container-low rounded-lg px-space-sm py-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant">PM2.5: 4 µg/m³</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">51% RH</span>
+</div>
+</div>
+<!-- Card 3: Estimated -->
+<div class="bg-surface-container-low rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-primary">Kitchen</span>
+<span class="font-label-sm text-label-sm text-on-tertiary-fixed-variant flex items-center gap-1 mt-0.5">
+<span class="material-symbols-outlined text-sm">model_training</span>
+              Estimated · Cooking
+            </span>
+</div>
+<span class="px-space-sm py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-sm text-label-sm">Moderate</span>
+</div>
+<div class="flex items-baseline gap-space-xs">
+<span class="font-stat-display text-stat-display text-on-tertiary-fixed-variant">~48</span>
+<span class="font-label-md text-label-md text-on-surface-variant">AQI</span>
+</div>
+<div class="flex items-center justify-between pt-space-xs bg-surface-container rounded-lg px-space-sm py-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Est. from stove activity</span>
+<span class="material-symbols-outlined text-sm text-on-tertiary-fixed-variant">info</span>
+</div>
+</div>
+<!-- Card 4: Unavailable -->
+<div class="bg-surface-container rounded-xl p-space-lg flex flex-col justify-between gap-space-md">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-on-surface-variant">Guest Bedroom</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1 mt-0.5">
+<span class="material-symbols-outlined text-sm">sensors_off</span>
+              No sensor connected
+            </span>
+</div>
+<span class="px-space-sm py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">Unavailable</span>
+</div>
+<div class="flex items-baseline gap-space-xs">
+<span class="font-stat-display text-stat-display text-outline">--</span>
+<span class="font-label-md text-label-md text-on-surface-variant">AQI</span>
+</div>
+<button class="w-full py-space-xs px-space-sm rounded-full bg-surface-container-lowest text-primary font-label-sm text-label-sm hover:bg-surface-container-high transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-sm">add</span>
+          Pair Room Node
+        </button>
+</div>
+</div>
+</section>
+<!-- Section 3: Prioritized 3 Actions + Practical Recommendations Tabs -->
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-space-xl items-start">
+<!-- Left: 3 Most Useful Actions Right Now -->
+<div class="lg:col-span-5 flex flex-col gap-space-md">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">02 / Priority Queue</span>
+<h3 class="font-headline-md text-headline-md text-primary">3 Most Useful Actions Now</h3>
+</div>
+<div class="flex flex-col gap-space-sm" id="priority-actions">
+<button class="action-card text-left bg-surface-container-lowest rounded-xl p-space-md shadow-sm hover:bg-surface-container-low transition-all flex items-start gap-space-md" onclick="toggleAction(this)" type="button">
+<span class="action-check w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0 mt-0.5">
+<span class="font-label-sm text-label-sm">1</span>
+</span>
+<div class="flex flex-col gap-1 min-w-0">
+<span class="font-headline-sm text-headline-sm text-primary">Run kitchen exhaust on high</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Clears cooking aerosols before they drift into the Living Room.</span>
+</div>
+</button>
+<button class="action-card text-left bg-surface-container-lowest rounded-xl p-space-md shadow-sm hover:bg-surface-container-low transition-all flex items-start gap-space-md" onclick="toggleAction(this)" type="button">
+<span class="action-check w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0 mt-0.5">
+<span class="font-label-sm text-label-sm">2</span>
+</span>
+<div class="flex flex-col gap-1 min-w-0">
+<span class="font-headline-sm text-headline-sm text-primary">Keep balcony doors sealed</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Outdoor AQI is 68; wait until 14:00 for cross-ventilation.</span>
+</div>
+</button>
+<button class="action-card text-left bg-surface-container-lowest rounded-xl p-space-md shadow-sm hover:bg-surface-container-low transition-all flex items-start gap-space-md" onclick="toggleAction(this)" type="button">
+<span class="action-check w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0 mt-0.5">
+<span class="font-label-sm text-label-sm">3</span>
+</span>
+<div class="flex flex-col gap-1 min-w-0">
+<span class="font-headline-sm text-headline-sm text-primary">Damp-wipe entry console</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Prevents settled outdoor dust from resuspending indoors.</span>
+</div>
+</button>
+</div>
+</div>
+<!-- Right: Practical Recommendations (Free / Low-cost / Equipment-based) -->
+<div class="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-lg">
+<div class="flex items-center justify-between flex-wrap gap-space-md">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">03 / Practical Playbook</span>
+<h3 class="font-headline-md text-headline-md text-primary">Everyday Air Habits</h3>
+</div>
+<!-- Segmented Tabs -->
+<div class="flex items-center gap-space-xs bg-surface-container p-1 rounded-full" role="tablist">
+<button class="tab-btn px-space-md py-space-xs rounded-full bg-primary text-on-primary font-label-md text-label-md transition-all" id="tab-free" onclick="switchTab('free')" type="button">Free</button>
+<button class="tab-btn px-space-md py-space-xs rounded-full text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-all" id="tab-low-cost" onclick="switchTab('low-cost')" type="button">Low-cost</button>
+<button class="tab-btn px-space-md py-space-xs rounded-full text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-all" id="tab-equipment" onclick="switchTab('equipment')" type="button">Equipment-based</button>
+</div>
+</div>
+<!-- Tab Panel: Free -->
+<div class="tab-panel grid grid-cols-1 md:grid-cols-2 gap-space-md" id="panel-free">
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">skillet</span>
+<span class="font-headline-sm text-headline-sm">Cooking</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Cover pans with lids while simmering and switch on the exhaust fan 5 minutes before lighting the stove.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">cleaning_services</span>
+<span class="font-headline-sm text-headline-sm">Cleaning</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Use unscented castile soap or plain water instead of aerosol sprays, which release VOCs indoors.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">mop</span>
+<span class="font-headline-sm text-headline-sm">Dust Management</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Wet-mop hard floors and wipe sills with a damp cloth rather than dry sweeping, which kicks fine dust back into the air.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">window</span>
+<span class="font-headline-sm text-headline-sm">Ventilation</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Time cross-ventilation for 14:00–17:00 when outdoor traffic pollution disperses and AQI dips.</p>
+</div>
+</div>
+<!-- Tab Panel: Low-cost -->
+<div class="tab-panel hidden grid grid-cols-1 md:grid-cols-2 gap-space-md" id="panel-low-cost">
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">skillet</span>
+<span class="font-headline-sm text-headline-sm">Cooking</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Use a splatter screen when frying and switch to high-smoke-point oils to cut ultrafine particle bursts.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">cleaning_services</span>
+<span class="font-headline-sm text-headline-sm">Cleaning</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Stock washable microfiber cloths that trap 0.3µm+ dust particles without chemical sprays.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">mop</span>
+<span class="font-headline-sm text-headline-sm">Dust Management</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Place coir or rubberized doormat traps at the main entrance and enforce a shoes-off indoor zone.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">window</span>
+<span class="font-headline-sm text-headline-sm">Ventilation</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Apply inexpensive foam weatherstripping to balcony door gaps to block overnight smog infiltration.</p>
+</div>
+</div>
+<!-- Tab Panel: Equipment-based -->
+<div class="tab-panel hidden grid grid-cols-1 md:grid-cols-2 gap-space-md" id="panel-equipment">
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">skillet</span>
+<span class="font-headline-sm text-headline-sm">Cooking</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Set your Living Room HEPA purifier to Turbo for 20 minutes after cooking to clear drifting PM2.5.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">cleaning_services</span>
+<span class="font-headline-sm text-headline-sm">Cleaning</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Vacuum rugs and upholstery weekly using a sealed HEPA-filter vacuum cleaner.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">mop</span>
+<span class="font-headline-sm text-headline-sm">Dust Management</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Rinse or vacuum your purifier's pre-filter mesh every 14 days to maintain peak airflow and CADR.</p>
+</div>
+<div class="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs text-primary">
+<span class="material-symbols-outlined text-lg">window</span>
+<span class="font-headline-sm text-headline-sm">Ventilation</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Keep the Living Room Purifier on Eco Auto (32 AQI target) while windows remain closed.</p>
+</div>
+</div>
+</div>
+</section>
+</div>
+<script>
+  function switchTab(tabId) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+    document.getElementById('panel-' + tabId).classList.remove('hidden');
+
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.classList.remove('bg-primary', 'text-on-primary');
+      b.classList.add('text-on-surface-variant');
+    });
+    const activeBtn = document.getElementById('tab-' + tabId);
+    activeBtn.classList.add('bg-primary', 'text-on-primary');
+    activeBtn.classList.remove('text-on-surface-variant');
+  }
+
+  function toggleAction(btn) {
+    const check = btn.querySelector('.action-check');
+    const isDone = btn.dataset.done === 'true';
+    if (!isDone) {
+      btn.dataset.done = 'true';
+      btn.classList.add('opacity-60');
+      check.classList.remove('bg-primary', 'text-on-primary');
+      check.classList.add('bg-secondary-container', 'text-on-secondary-fixed-variant');
+      check.innerHTML = '<span class="material-symbols-outlined text-sm">check</span>';
+    } else {
+      btn.dataset.done = 'false';
+      btn.classList.remove('opacity-60');
+      check.classList.add('bg-primary', 'text-on-primary');
+      check.classList.remove('bg-secondary-container', 'text-on-secondary-fixed-variant');
+      const idx = Array.from(btn.parentElement.children).indexOf(btn) + 1;
+      check.innerHTML = '<span class="font-label-sm text-label-sm">' + idx + '</span>';
+    }
+  }
+</script></main></div>
+</body></html>

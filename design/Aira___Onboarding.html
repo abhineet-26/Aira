@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "outline-variant": "#c1c8c4", "on-error": "#ffffff", "secondary-fixed": "#b7efd4", "background": "#fbf9f0", "tertiary": "#2e1e00", "on-tertiary-fixed-variant": "#5f4100", "on-surface-variant": "#414845", "tertiary-fixed-dim": "#f2be61", "surface-tint": "#406659", "inverse-on-surface": "#f3f1e8", "secondary-container": "#b7efd4", "on-secondary-fixed-variant": "#19503d", "on-secondary": "#ffffff", "primary-fixed": "#c2ecdb", "surface-container": "#f0eee5", "on-tertiary-fixed": "#271900", "primary-fixed-dim": "#a6cfc0", "on-error-container": "#93000a", "surface-container-high": "#eae8df", "on-tertiary-container": "#c7983f", "primary-container": "#163d32", "primary": "#00271d", "on-primary-container": "#80a899", "inverse-primary": "#a6cfc0", "surface": "#fbf9f0", "secondary": "#346853", "surface-dim": "#dcdad1", "on-background": "#1b1c17", "error": "#ba1a1a", "surface-container-low": "#f6f4eb", "tertiary-container": "#4a3200", "inverse-surface": "#30312b", "secondary-fixed-dim": "#9bd2b9", "on-secondary-fixed": "#002116", "on-primary-fixed": "#002018", "surface-container-lowest": "#ffffff", "error-container": "#ffdad6", "on-surface": "#1b1c17", "on-secondary-container": "#3a6e59", "on-primary-fixed-variant": "#284e42", "surface-variant": "#e4e3da", "on-tertiary": "#ffffff", "tertiary-fixed": "#ffdeaa", "surface-bright": "#fbf9f0", "surface-container-highest": "#e4e3da", "outline": "#717975", "on-primary": "#ffffff" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "gutter-md": "1.5rem", "space-md": "1rem", "space-lg": "1.5rem", "margin-lg": "4rem", "space-xl": "2.5rem", "space-sm": "0.5rem", "gutter": "1rem", "space-xs": "0.25rem", "margin-md": "2.5rem", "margin": "1.25rem" }, "fontFamily": { "body-lg": ["Inter"], "label-md": ["Inter"], "label-sm": ["Inter"], "headline-sm": ["Plus Jakarta Sans"], "body-md": ["Inter"], "stat-display": ["Plus Jakarta Sans"], "display-lg-mobile": ["Plus Jakarta Sans"], "body-sm": ["Inter"], "headline-lg-mobile": ["Plus Jakarta Sans"], "display-lg": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"] }, "fontSize": { "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }], "label-md": ["13px", { "lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "600" }], "label-sm": ["11px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "600" }], "headline-sm": ["20px", { "lineHeight": "28px", "fontWeight": "600" }], "body-md": ["15px", { "lineHeight": "24px", "fontWeight": "400" }], "stat-display": ["44px", { "lineHeight": "48px", "letterSpacing": "-0.03em", "fontWeight": "700" }], "display-lg-mobile": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }], "headline-lg-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.015em", "fontWeight": "600" }], "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.03em", "fontWeight": "700" }], "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }] } } } };</script></head><body class="bg-surface font-body-md text-on-surface antialiased"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-low z-50 flex flex-col justify-between p-space-md shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="flex flex-col gap-space-lg"><div class="flex items-center gap-space-sm px-space-sm pt-space-xs"><img alt="Aira Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrCW3LshfOVK4Q7iuRLbdL40qrf9gws0Yoyu-0H73ZgYMf7coWkFnBR8EnNHqMCzALKDZ-xSf1OkzYUsBf-ch8CostqpEi3Z2jThTtGKVY-frDTm1Ip_xICdqX5xW5fpy2Hiiylwq0CrSWoijpPWPMsbhEZl97Lw6-Ye0J43MawsxVSYble8G9vI2baWTmXwfC6kvkdr8seQEtC-8_iQ4fM1dm_V25knooEy2D1X2Hs"/><div class="flex flex-col"><div class="flex items-center gap-space-xs"><span class="font-headline-sm text-headline-sm text-primary">Aira</span><span class="px-space-xs py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm uppercase tracking-wide">Companion</span></div><span class="font-label-sm text-label-sm text-on-surface-variant">Clean Air Intelligence</span></div></div><nav class="flex flex-col gap-space-xs px-space-xs" data-active-classes="bg-primary-container text-on-primary-container font-headline-sm"><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="today" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-xl">nest_eco_leaf</span><span class="font-body-md text-body-md font-medium">Today</span></div><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="routine-radar" href="#"><span class="material-symbols-outlined text-xl">radar</span><span class="font-body-md text-body-md font-medium">Routine Radar</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="indoor-air-coach" href="#"><span class="material-symbols-outlined text-xl">air</span><span class="font-body-md text-body-md font-medium">Indoor Air Coach</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="impact-receipts" href="#"><span class="material-symbols-outlined text-xl">receipt_long</span><span class="font-body-md text-body-md font-medium">Impact Receipts</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="neighbourhood-circle" href="#"><span class="material-symbols-outlined text-xl">nature_people</span><span class="font-body-md text-body-md font-medium">Neighbourhood Circle</span></a><a class="flex items-center justify-between px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="ask-aira" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-xl text-secondary">auto_awesome</span><span class="font-body-md text-body-md font-medium">Ask Aira</span></div><span class="px-space-xs py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">GenAI</span></a></nav></div><div class="flex flex-col gap-space-sm pt-space-md"><div class="p-space-sm rounded-xl bg-surface-container border border-surface-variant flex flex-col gap-space-xs"><div class="flex items-center justify-between"><span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Active Node</span><span class="flex items-center gap-1 font-label-sm text-label-sm text-secondary font-medium"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>Online</span></div><div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-lg text-primary">mode_fan</span><span class="font-body-sm text-body-sm text-on-surface font-medium truncate">Living Room Purifier</span></div><span class="font-label-sm text-label-sm text-on-surface-variant pl-6">Eco Active · 32 AQI</span></div><div class="flex flex-col gap-space-xs"><a class="flex items-center justify-between p-space-xs rounded-xl hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="settings-profile" href="#"><div class="flex items-center gap-space-sm"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCEoMmAtX-_VF9KdzY7NR9TCtT5WrKpac3LpJ-1DMLnDN6avlhHhTe22oLrBhFp9jS10UA5bzL0HyNcvzTRPtlteIwFVE3jBZcucy7FMRkGLm-zm3EzZyMAVn9DlL-PdIpVZSSZoB6Tcx0e4F-cWbqDYxhk8gJieQccLfRrpH7IB8Ie12mQ1UIQqov775eX39bqpaB23yBlBcTFfnwIPL1NaFwd8g6g8rhiD5xT6HA"/><div class="flex flex-col text-left"><span class="font-body-sm text-body-sm text-on-surface font-semibold truncate">Ananya Sharma</span><span class="font-label-sm text-label-sm text-on-surface-variant">Profile &amp; Settings</span></div></div><span class="material-symbols-outlined text-on-surface-variant text-lg">tune</span></a><a class="flex items-center justify-between px-space-sm py-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="onboarding-household-setup" href="#"><span class="font-label-sm text-label-sm">Onboarding / Household Setup</span><span class="material-symbols-outlined text-sm">arrow_forward</span></a></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 flex items-center justify-between px-space-xl"><div class="flex items-center gap-space-md"><img alt="Aira Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrCW3LshfOVK4Q7iuRLbdL40qrf9gws0Yoyu-0H73ZgYMf7coWkFnBR8EnNHqMCzALKDZ-xSf1OkzYUsBf-ch8CostqpEi3Z2jThTtGKVY-frDTm1Ip_xICdqX5xW5fpy2Hiiylwq0CrSWoijpPWPMsbhEZl97Lw6-Ye0J43MawsxVSYble8G9vI2baWTmXwfC6kvkdr8seQEtC-8_iQ4fM1dm_V25knooEy2D1X2Hs"/><span class="font-headline-sm text-headline-sm text-primary">Aira Workspace</span></div><div class="flex items-center gap-space-md"><div class="flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md"><span class="material-symbols-outlined text-sm text-secondary">cloud</span><span>Bengaluru Central · AQI 68</span></div><button class="flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors"><span class="material-symbols-outlined text-lg">notifications</span></button><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCEoMmAtX-_VF9KdzY7NR9TCtT5WrKpac3LpJ-1DMLnDN6avlhHhTe22oLrBhFp9jS10UA5bzL0HyNcvzTRPtlteIwFVE3jBZcucy7FMRkGLm-zm3EzZyMAVn9DlL-PdIpVZSSZoB6Tcx0e4F-cWbqDYxhk8gJieQccLfRrpH7IB8Ie12mQ1UIQqov775eX39bqpaB23yBlBcTFfnwIPL1NaFwd8g6g8rhiD5xT6HA"/></div></header><main class="relative pt-16 bg-surface w-full px-space-xl"><div class="flex flex-col w-full gap-space-xl pb-space-xl">
+<section class="relative overflow-hidden rounded-xl bg-surface-container-low p-space-lg md:p-space-xl shadow-sm">
+<img alt="Botanical leaves background" class="absolute inset-0 w-full h-full object-cover opacity-15 pointer-events-none select-none" src="https://lh3.googleusercontent.com/aida/ALJJyrCi368RlpTuIqoFnnQOX5gHZU_3Pkv__86M6hdFdVNO5rhg4HF5iX7QPWWhaKSnKXtJ_zB9ojkO3Ze7d9IibpkmX_K0vptGSXLMyrLCMTpGvAH2aJ_X78ChlbWElMkM0T_t4ZjX6ldNyeNsA43cP3FSX7He_b7SmdWj7kH4Z94IFz_EAZG5EcQEIk92gsqNsm04TobwIZnd04WC4fQWOWXMf51Rh_Y0_r4OxaveEhnl"/>
+<div class="absolute inset-0 bg-gradient-to-r from-surface/95 via-surface/85 to-surface/60 pointer-events-none"></div>
+<div class="absolute top-6 right-10 text-secondary/20 pointer-events-none motion-reduce:animate-none animate-pulse">
+<svg fill="none" height="48" viewbox="0 0 48 48" width="48" xmlns="http://www.w3.org/2000/svg">
+<path d="M38 10C24 10 12 20 10 36C26 34 38 24 38 10Z" fill="currentColor"></path>
+<path d="M10 36C16 28 24 20 38 10" stroke="currentColor" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div>
+<div class="absolute bottom-6 right-28 text-primary/15 pointer-events-none motion-reduce:animate-none animate-bounce">
+<svg fill="none" height="28" viewbox="0 0 28 28" width="28" xmlns="http://www.w3.org/2000/svg">
+<path d="M22 6C14 6 7 12 6 22C16 21 22 14 22 6Z" fill="currentColor"></path>
+</svg>
+</div>
+<div class="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-space-lg">
+<div class="max-w-2xl flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="px-space-sm py-1 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm uppercase tracking-wider">Household Onboarding</span>
+<span class="font-label-md text-label-md text-on-surface-variant" id="step-counter-label">Step 1 of 4</span>
+</div>
+<h2 class="font-headline-lg text-headline-lg text-primary">A calm, science-grounded clean-air companion.</h2>
+<p class="font-body-md text-body-md text-on-surface-variant">Tell us a little about your home, daily rhythms, and sensitivities. Aira translates complex atmospheric data into quiet, actionable guidance tailored to your family.</p>
+</div>
+<div class="flex items-center gap-space-sm bg-surface-container-lowest/90 backdrop-blur-sm px-space-md py-space-sm rounded-full shadow-sm self-start lg:self-end">
+<span class="material-symbols-outlined text-secondary text-lg" style="font-variation-settings: 'FILL' 1;">verified_user</span>
+<span class="font-label-md text-label-md text-on-surface">Private &amp; Local-First</span>
+</div>
+</div>
+<div class="relative z-10 mt-space-lg pt-space-md">
+<div class="w-full h-1.5 bg-surface-container-high rounded-full overflow-hidden mb-space-md">
+<div class="h-full bg-primary-container rounded-full transition-all duration-300 w-1/4" id="onboarding-progress-bar"></div>
+</div>
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-space-sm" id="step-nav">
+<button class="step-tab flex items-center gap-space-sm p-space-sm rounded-xl bg-primary-container text-on-primary text-left transition-all shadow-sm" data-step-target="1" type="button">
+<span class="w-7 h-7 rounded-full bg-surface-container-lowest text-primary font-label-md text-label-md flex items-center justify-center shrink-0">01</span>
+<div class="min-w-0">
+<div class="font-label-md text-label-md truncate">Welcome &amp; Location</div>
+</div>
+</button>
+<button class="step-tab flex items-center gap-space-sm p-space-sm rounded-xl bg-surface-container-lowest/80 text-on-surface-variant hover:bg-surface-container-lowest text-left transition-all" data-step-target="2" type="button">
+<span class="w-7 h-7 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center justify-center shrink-0">02</span>
+<div class="min-w-0">
+<div class="font-label-md text-label-md truncate">Household &amp; Sensitivities</div>
+</div>
+</button>
+<button class="step-tab flex items-center gap-space-sm p-space-sm rounded-xl bg-surface-container-lowest/80 text-on-surface-variant hover:bg-surface-container-lowest text-left transition-all" data-step-target="3" type="button">
+<span class="w-7 h-7 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center justify-center shrink-0">03</span>
+<div class="min-w-0">
+<div class="font-label-md text-label-md truncate">Daily Routine &amp; Commute</div>
+</div>
+</button>
+<button class="step-tab flex items-center gap-space-sm p-space-sm rounded-xl bg-surface-container-lowest/80 text-on-surface-variant hover:bg-surface-container-lowest text-left transition-all" data-step-target="4" type="button">
+<span class="w-7 h-7 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center justify-center shrink-0">04</span>
+<div class="min-w-0">
+<div class="font-label-md text-label-md truncate">Equipment &amp; Budget</div>
+</div>
+</button>
+</div>
+</div>
+</section>
+<div class="w-full" id="onboarding-steps-container">
+<section class="step-panel grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start" data-step-panel="1">
+<div class="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg md:p-space-xl shadow-sm flex flex-col gap-space-lg">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">01 / Neighbourhood Calibration</span>
+<h3 class="font-headline-md text-headline-md text-primary">Where is your home located?</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Aira pairs hyperlocal street-level sensors with weather patterns to forecast clean-air windows.</p>
+</div>
+<div class="flex flex-col sm:flex-row gap-space-sm">
+<div class="relative flex-1">
+<span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant text-xl">search</span>
+<input class="w-full pl-12 pr-4 py-3 rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md focus:outline-none focus:bg-surface-container transition-colors" id="location-input" placeholder="Search neighbourhood or pin code..." type="text" value="Indiranagar, Bengaluru"/>
+</div>
+<button class="flex items-center justify-center gap-space-xs px-space-lg py-3 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-md text-label-md hover:bg-secondary-fixed-dim transition-colors shrink-0" id="detect-location-btn" type="button">
+<span class="material-symbols-outlined text-lg">my_location</span>
+<span>Detect</span>
+</button>
+</div>
+<div class="flex flex-col gap-space-sm">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Popular Neighbourhoods</span>
+<div class="flex flex-wrap gap-space-sm">
+<button class="loc-chip px-space-md py-2 rounded-full bg-primary-container text-on-primary font-label-md text-label-md transition-all" data-loc="Indiranagar, Bengaluru" type="button">Indiranagar, Bengaluru</button>
+<button class="loc-chip px-space-md py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high font-label-md text-label-md transition-all" data-loc="Koramangala, Bengaluru" type="button">Koramangala, Bengaluru</button>
+<button class="loc-chip px-space-md py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high font-label-md text-label-md transition-all" data-loc="Jayanagar, Bengaluru" type="button">Jayanagar, Bengaluru</button>
+<button class="loc-chip px-space-md py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high font-label-md text-label-md transition-all" data-loc="Whitefield, Bengaluru" type="button">Whitefield, Bengaluru</button>
+</div>
+</div>
+</div>
+<div class="lg:col-span-5 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-secondary">location_on</span>
+<span class="font-headline-sm text-headline-sm text-primary" id="preview-location-name">Indiranagar, Bengaluru</span>
+</div>
+<span class="px-space-sm py-1 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">68 · Moderate</span>
+</div>
+<div class="w-full h-48 bg-cover bg-center rounded-xl shadow-sm" data-location="Indiranagar, Bengaluru" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuDCy7USpDrs4OxEIayVZ_f11as3Bjo53F8m-tTbtJ9rObhDHtQV23vsh5_HjZ2X3_kFMu0VNqe_qtr8HtfhfeeuGEgvh1nnmAODZNwFs01e-Yx5hqhOmp4wLqrHbreFM_2-iZuvlgEIX5kwMPfb1o9smDQMuYE36yLDjWBox1_71_9gyBBeHxtz3-hTzrCo4pP2WCAipVWkZvsdSJJsQPH-M1-mWG-6HM9QGLnXfK0')"></div>
+<div class="p-space-md rounded-xl bg-surface-container-low flex items-start gap-space-sm">
+<span class="material-symbols-outlined text-secondary text-xl shrink-0">eco</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Tree-lined avenues here help buffer afternoon particulate spikes. Best cross-ventilation window today is <strong class="text-primary font-semibold">6:00 AM – 8:30 AM</strong>.</p>
+</div>
+</div>
+</section>
+<section class="step-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start" data-step-panel="2">
+<div class="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg md:p-space-xl shadow-sm flex flex-col gap-space-lg">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">02 / Household Composition</span>
+<h3 class="font-headline-md text-headline-md text-primary">Who shares this home?</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Different age groups have distinct lung-volume sensitivities. Aira calibrates alert thresholds accordingly.</p>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-space-md">
+<div class="p-space-md rounded-xl bg-surface-container-low flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-primary">Adults</span>
+<span class="material-symbols-outlined text-secondary">person</span>
+</div>
+<div class="flex items-center justify-between">
+<button class="counter-btn w-9 h-9 rounded-full bg-surface-container-lowest text-primary shadow-sm flex items-center justify-center hover:bg-surface-container-high transition-colors" data-counter="adults" data-dir="-1" type="button">
+<span class="material-symbols-outlined text-lg">remove</span>
+</button>
+<span class="font-headline-md text-headline-md text-primary" id="count-adults">2</span>
+<button class="counter-btn w-9 h-9 rounded-full bg-surface-container-lowest text-primary shadow-sm flex items-center justify-center hover:bg-surface-container-high transition-colors" data-counter="adults" data-dir="1" type="button">
+<span class="material-symbols-outlined text-lg">add</span>
+</button>
+</div>
+</div>
+<div class="p-space-md rounded-xl bg-surface-container-low flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-primary">Children</span>
+<span class="material-symbols-outlined text-secondary">child_care</span>
+</div>
+<div class="flex items-center justify-between">
+<button class="counter-btn w-9 h-9 rounded-full bg-surface-container-lowest text-primary shadow-sm flex items-center justify-center hover:bg-surface-container-high transition-colors" data-counter="children" data-dir="-1" type="button">
+<span class="material-symbols-outlined text-lg">remove</span>
+</button>
+<span class="font-headline-md text-headline-md text-primary" id="count-children">1</span>
+<button class="counter-btn w-9 h-9 rounded-full bg-surface-container-lowest text-primary shadow-sm flex items-center justify-center hover:bg-surface-container-high transition-colors" data-counter="children" data-dir="1" type="button">
+<span class="material-symbols-outlined text-lg">add</span>
+</button>
+</div>
+</div>
+<div class="p-space-md rounded-xl bg-surface-container-low flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-primary">Seniors</span>
+<span class="material-symbols-outlined text-secondary">elderly</span>
+</div>
+<div class="flex items-center justify-between">
+<button class="counter-btn w-9 h-9 rounded-full bg-surface-container-lowest text-primary shadow-sm flex items-center justify-center hover:bg-surface-container-high transition-colors" data-counter="seniors" data-dir="-1" type="button">
+<span class="material-symbols-outlined text-lg">remove</span>
+</button>
+<span class="font-headline-md text-headline-md text-primary" id="count-seniors">0</span>
+<button class="counter-btn w-9 h-9 rounded-full bg-surface-container-lowest text-primary shadow-sm flex items-center justify-center hover:bg-surface-container-high transition-colors" data-counter="seniors" data-dir="1" type="button">
+<span class="material-symbols-outlined text-lg">add</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<div class="lg:col-span-5 bg-surface-container-lowest rounded-xl p-space-lg md:p-space-xl shadow-sm flex flex-col gap-space-md">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">Optional</span>
+<h3 class="font-headline-sm text-headline-sm text-primary">Sensitivity Considerations</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Select any respiratory or environmental sensitivities in your household.</p>
+</div>
+<div class="flex flex-wrap gap-space-sm" id="sensitivity-chips">
+<button class="toggle-chip px-space-md py-2.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center gap-space-xs transition-all" type="button">
+<span class="material-symbols-outlined text-base">pulmonology</span>
+<span>Asthma</span>
+</button>
+<button class="toggle-chip px-space-md py-2.5 rounded-full bg-primary-container text-on-primary font-label-md text-label-md flex items-center gap-space-xs transition-all" data-selected="true" type="button">
+<span class="material-symbols-outlined text-base">child_friendly</span>
+<span>Young Children</span>
+</button>
+<button class="toggle-chip px-space-md py-2.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center gap-space-xs transition-all" type="button">
+<span class="material-symbols-outlined text-base">elderly</span>
+<span>Elderly</span>
+</button>
+<button class="toggle-chip px-space-md py-2.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center gap-space-xs transition-all" type="button">
+<span class="material-symbols-outlined text-base">spa</span>
+<span>Pollen / Dust Allergies</span>
+</button>
+<button class="toggle-chip px-space-md py-2.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center gap-space-xs transition-all" type="button">
+<span class="material-symbols-outlined text-base">favorite</span>
+<span>General Wellness</span>
+</button>
+</div>
+</div>
+</section>
+<section class="step-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start" data-step-panel="3">
+<div class="lg:col-span-8 bg-surface-container-lowest rounded-xl p-space-lg md:p-space-xl shadow-sm flex flex-col gap-space-lg">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">03 / Daily Rhythms</span>
+<h3 class="font-headline-md text-headline-md text-primary">How does your household move through the day?</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Select all routines and commutes that apply. Aira will time exposure alerts around them.</p>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-space-md" id="routine-cards">
+<button class="selectable-card p-space-md rounded-xl bg-primary-container text-on-primary text-left flex flex-col gap-space-sm transition-all shadow-sm" data-selected="true" type="button">
+<span class="material-symbols-outlined text-2xl">directions_walk</span>
+<span class="font-label-md text-label-md">Morning Walk</span>
+<span class="font-body-sm text-body-sm opacity-80">6:00 AM – 8:30 AM</span>
+</button>
+<button class="selectable-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex flex-col gap-space-sm hover:bg-surface-container transition-all" type="button">
+<span class="material-symbols-outlined text-2xl text-secondary">subway</span>
+<span class="font-label-md text-label-md">Metro Commute</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Station &amp; last-mile</span>
+</button>
+<button class="selectable-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex flex-col gap-space-sm hover:bg-surface-container transition-all" type="button">
+<span class="material-symbols-outlined text-2xl text-secondary">directions_car</span>
+<span class="font-label-md text-label-md">Car / Cab</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Recirculation cues</span>
+</button>
+<button class="selectable-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex flex-col gap-space-sm hover:bg-surface-container transition-all" type="button">
+<span class="material-symbols-outlined text-2xl text-secondary">directions_run</span>
+<span class="font-label-md text-label-md">Outdoor Exercise</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">High-respiration windows</span>
+</button>
+<button class="selectable-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex flex-col gap-space-sm hover:bg-surface-container transition-all" type="button">
+<span class="material-symbols-outlined text-2xl text-secondary">laptop_mac</span>
+<span class="font-label-md text-label-md">Work From Home</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Indoor CO₂ &amp; airflow</span>
+</button>
+<button class="selectable-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex flex-col gap-space-sm hover:bg-surface-container transition-all" type="button">
+<span class="material-symbols-outlined text-2xl text-secondary">school</span>
+<span class="font-label-md text-label-md">School Drop-off</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Peak traffic corridors</span>
+</button>
+</div>
+</div>
+<div class="lg:col-span-4 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+<img class="w-full h-44 object-cover rounded-xl" data-alt="A serene sunlit morning pathway lined with lush green tropical trees and filtered sunlight in an urban residential neighbourhood, soft warm cream and forest green palette, minimalist editorial photography, calm and inviting atmosphere." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDFQd2jYREtSpa9f5cc8YsEOtMkfrsz-VJOMIyRVPQ5Q2EKx2miwg9lcmzS51rmIhfw2S-NgP3HHwfINc4vDMM4a3rO9DWjFlLQpydyEl9X77QHThubkKRGnrnRcR98X5y6K4PBPqB3H6O1xvsXVzrg13tFqQ_HF687vFRt7PNxSRICxjaaCX31GREXqaOvGU38noT6re53tgTLwuZ6u2punhfaKh9thOCFAL2Cj84"/>
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">Routine Intelligence</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant">By knowing when you step outside, Aira can nudge you 20 minutes earlier if a morning inversion is trapping traffic exhaust.</p>
+</div>
+</div>
+</section>
+<section class="step-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start" data-step-panel="4">
+<div class="lg:col-span-6 bg-surface-container-lowest rounded-xl p-space-lg md:p-space-xl shadow-sm flex flex-col gap-space-lg">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">04 / Home Hardware</span>
+<h3 class="font-headline-md text-headline-md text-primary">Available Ventilation &amp; Filtration</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Select what you already have at home. No hardware is required to use Aira.</p>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-space-sm" id="equipment-cards">
+<button class="selectable-card p-space-md rounded-xl bg-primary-container text-on-primary text-left flex items-center gap-space-sm transition-all shadow-sm" data-selected="true" type="button">
+<span class="material-symbols-outlined text-xl">mode_fan</span>
+<span class="font-label-md text-label-md">HEPA Purifier</span>
+</button>
+<button class="selectable-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex items-center gap-space-sm hover:bg-surface-container transition-all" type="button">
+<span class="material-symbols-outlined text-xl text-secondary">air</span>
+<span class="font-label-md text-label-md">Exhaust Fans</span>
+</button>
+<button class="selectable-card p-space-md rounded-xl bg-primary-container text-on-primary text-left flex items-center gap-space-sm transition-all shadow-sm" data-selected="true" type="button">
+<span class="material-symbols-outlined text-xl">window</span>
+<span class="font-label-md text-label-md">Cross-Ventilation</span>
+</button>
+<button class="selectable-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex items-center gap-space-sm hover:bg-surface-container transition-all" type="button">
+<span class="material-symbols-outlined text-xl text-secondary">block</span>
+<span class="font-label-md text-label-md">None / Natural Only</span>
+</button>
+</div>
+</div>
+<div class="lg:col-span-6 bg-surface-container-lowest rounded-xl p-space-lg md:p-space-xl shadow-sm flex flex-col gap-space-lg">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">Action Preferences</span>
+<h3 class="font-headline-md text-headline-md text-primary">Budget Preference</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Choose how Aira should tailor its indoor air recommendations.</p>
+</div>
+<div class="flex flex-col gap-space-sm" id="budget-cards">
+<button class="budget-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex items-center justify-between hover:bg-surface-container transition-all" data-budget="Free" type="button">
+<div class="flex flex-col">
+<span class="font-label-md text-label-md">Free</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Zero-cost window timing, cooking exhaust &amp; habit shifts</span>
+</div>
+<span class="material-symbols-outlined text-secondary">check_circle</span>
+</button>
+<button class="budget-card p-space-md rounded-xl bg-primary-container text-on-primary text-left flex items-center justify-between transition-all shadow-sm" data-budget="Low-cost" data-selected="true" type="button">
+<div class="flex flex-col">
+<span class="font-label-md text-label-md">Low-cost</span>
+<span class="font-body-sm text-body-sm opacity-85">DIY box-fan filters, N95s, and targeted botanicals</span>
+</div>
+<span class="material-symbols-outlined">check_circle</span>
+</button>
+<button class="budget-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex items-center justify-between hover:bg-surface-container transition-all" data-budget="Flexible" type="button">
+<div class="flex flex-col">
+<span class="font-label-md text-label-md">Flexible</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Smart HEPA purifiers, indoor sensors &amp; automated routines</span>
+</div>
+<span class="material-symbols-outlined text-secondary">check_circle</span>
+</button>
+</div>
+</div>
+</section>
+</div>
+<div class="hidden rounded-xl bg-primary-container text-on-primary p-space-xl shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-space-lg" id="onboarding-complete-banner">
+<div class="flex items-start gap-space-md">
+<div class="w-12 h-12 rounded-full bg-secondary text-on-secondary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-2xl">nest_eco_leaf</span>
+</div>
+<div class="flex flex-col gap-space-xs">
+<h3 class="font-headline-md text-headline-md">Your Aira Household Profile is Ready</h3>
+<p class="font-body-md text-body-md opacity-90">Calibrated for <span class="font-semibold" id="summary-location">Indiranagar, Bengaluru</span> with <span class="font-semibold" id="summary-budget">Low-cost</span> recommendations.</p>
+</div>
+</div>
+<a class="px-space-lg py-3 rounded-full bg-surface-container-lowest text-primary font-label-md text-label-md hover:bg-surface-container transition-colors shrink-0" data-path="today" href="#">Go to Today Dashboard</a>
+</div>
+<div class="flex items-center justify-between pt-space-sm">
+<button class="px-space-lg py-3 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md hover:bg-surface-container-high transition-colors disabled:opacity-40" disabled="" id="prev-step-btn" type="button">Back</button>
+<div class="flex items-center gap-space-sm">
+<button class="px-space-lg py-3 rounded-full bg-primary-container text-on-primary font-label-md text-label-md hover:bg-secondary transition-colors flex items-center gap-space-xs shadow-sm" id="next-step-btn" type="button">
+<span id="next-btn-label">Continue</span>
+<span class="material-symbols-outlined text-lg">arrow_forward</span>
+</button>
+</div>
+</div>
+</div>
+<script>
+  (function () {
+    let currentStep = 1;
+    const totalSteps = 4;
+
+    const stepTabs = document.querySelectorAll('.step-tab');
+    const stepPanels = document.querySelectorAll('.step-panel');
+    const progressBar = document.getElementById('onboarding-progress-bar');
+    const stepCounterLabel = document.getElementById('step-counter-label');
+    const prevBtn = document.getElementById('prev-step-btn');
+    const nextBtn = document.getElementById('next-step-btn');
+    const nextBtnLabel = document.getElementById('next-btn-label');
+    const completeBanner = document.getElementById('onboarding-complete-banner');
+
+    function updateStep(step) {
+      currentStep = step;
+      stepCounterLabel.textContent = `Step ${currentStep} of ${totalSteps}`;
+      progressBar.style.width = `${(currentStep / totalSteps) * 100}%`;
+
+      stepPanels.forEach((panel) => {
+        const panelStep = parseInt(panel.getAttribute('data-step-panel'), 10);
+        panel.classList.toggle('hidden', panelStep !== currentStep);
+      });
+
+      stepTabs.forEach((tab) => {
+        const tabStep = parseInt(tab.getAttribute('data-step-target'), 10);
+        const badge = tab.querySelector('span');
+        if (tabStep === currentStep) {
+          tab.className = 'step-tab flex items-center gap-space-sm p-space-sm rounded-xl bg-primary-container text-on-primary text-left transition-all shadow-sm';
+          badge.className = 'w-7 h-7 rounded-full bg-surface-container-lowest text-primary font-label-md text-label-md flex items-center justify-center shrink-0';
+        } else {
+          tab.className = 'step-tab flex items-center gap-space-sm p-space-sm rounded-xl bg-surface-container-lowest/80 text-on-surface-variant hover:bg-surface-container-lowest text-left transition-all';
+          badge.className = 'w-7 h-7 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center justify-center shrink-0';
+        }
+      });
+
+      prevBtn.disabled = currentStep === 1;
+      nextBtnLabel.textContent = currentStep === totalSteps ? 'Complete Household Setup' : 'Continue';
+      completeBanner.classList.add('hidden');
+    }
+
+    stepTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        updateStep(parseInt(tab.getAttribute('data-step-target'), 10));
+      });
+    });
+
+    prevBtn.addEventListener('click', () => {
+      if (currentStep > 1) updateStep(currentStep - 1);
+    });
+
+    nextBtn.addEventListener('click', () => {
+      if (currentStep < totalSteps) {
+        updateStep(currentStep + 1);
+      } else {
+        completeBanner.classList.remove('hidden');
+        completeBanner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    });
+
+    const locationInput = document.getElementById('location-input');
+    const previewLocationName = document.getElementById('preview-location-name');
+    const summaryLocation = document.getElementById('summary-location');
+    const locChips = document.querySelectorAll('.loc-chip');
+
+    function setLocation(loc) {
+      locationInput.value = loc;
+      previewLocationName.textContent = loc;
+      summaryLocation.textContent = loc;
+      locChips.forEach((c) => {
+        const isMatch = c.getAttribute('data-loc') === loc;
+        c.className = isMatch
+          ? 'loc-chip px-space-md py-2 rounded-full bg-primary-container text-on-primary font-label-md text-label-md transition-all'
+          : 'loc-chip px-space-md py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high font-label-md text-label-md transition-all';
+      });
+    }
+
+    locChips.forEach((chip) => {
+      chip.addEventListener('click', () => setLocation(chip.getAttribute('data-loc')));
+    });
+
+    locationInput.addEventListener('input', (e) => {
+      previewLocationName.textContent = e.target.value || 'Bengaluru';
+      summaryLocation.textContent = e.target.value || 'Bengaluru';
+    });
+
+    document.getElementById('detect-location-btn').addEventListener('click', () => {
+      setLocation('Indiranagar, Bengaluru');
+    });
+
+    const counts = { adults: 2, children: 1, seniors: 0 };
+    document.querySelectorAll('.counter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-counter');
+        const dir = parseInt(btn.getAttribute('data-dir'), 10);
+        counts[key] = Math.max(0, counts[key] + dir);
+        document.getElementById(`count-${key}`).textContent = counts[key];
+      });
+    });
+
+    document.querySelectorAll('.toggle-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const selected = chip.getAttribute('data-selected') === 'true';
+        chip.setAttribute('data-selected', String(!selected));
+        chip.className = !selected
+          ? 'toggle-chip px-space-md py-2.5 rounded-full bg-primary-container text-on-primary font-label-md text-label-md flex items-center gap-space-xs transition-all'
+          : 'toggle-chip px-space-md py-2.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md flex items-center gap-space-xs transition-all';
+      });
+    });
+
+    document.querySelectorAll('.selectable-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const selected = card.getAttribute('data-selected') === 'true';
+        card.setAttribute('data-selected', String(!selected));
+        const icon = card.querySelector('.material-symbols-outlined');
+        if (!selected) {
+          card.classList.remove('bg-surface-container-low', 'text-on-surface', 'hover:bg-surface-container');
+          card.classList.add('bg-primary-container', 'text-on-primary', 'shadow-sm');
+          if (icon) icon.classList.remove('text-secondary');
+        } else {
+          card.classList.remove('bg-primary-container', 'text-on-primary', 'shadow-sm');
+          card.classList.add('bg-surface-container-low', 'text-on-surface', 'hover:bg-surface-container');
+          if (icon) icon.classList.add('text-secondary');
+        }
+      });
+    });
+
+    const budgetCards = document.querySelectorAll('.budget-card');
+    const summaryBudget = document.getElementById('summary-budget');
+    budgetCards.forEach((card) => {
+      card.addEventListener('click', () => {
+        const val = card.getAttribute('data-budget');
+        summaryBudget.textContent = val;
+        budgetCards.forEach((c) => {
+          const isTarget = c === card;
+          const icon = c.querySelector('.material-symbols-outlined');
+          if (isTarget) {
+            c.className = 'budget-card p-space-md rounded-xl bg-primary-container text-on-primary text-left flex items-center justify-between transition-all shadow-sm';
+            if (icon) icon.classList.remove('text-secondary');
+          } else {
+            c.className = 'budget-card p-space-md rounded-xl bg-surface-container-low text-on-surface text-left flex items-center justify-between hover:bg-surface-container transition-all';
+            if (icon) icon.classList.add('text-secondary');
+          }
+        });
+      });
+    });
+  })();
+</script></main></div>
+</body></html>

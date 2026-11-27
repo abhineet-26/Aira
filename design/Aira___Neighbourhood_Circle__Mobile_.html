@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { colors: { "on-secondary-fixed": "#002116", "primary-fixed": "#c2ecdb", "on-secondary": "#ffffff", "tertiary-fixed": "#ffdeaa", "secondary": "#346853", "on-secondary-container": "#3a6e59", "on-surface-variant": "#414845", "on-primary-fixed": "#002018", "on-primary-container": "#80a899", "primary": "#00271d", "on-tertiary-container": "#c7983f", "error-container": "#ffdad6", "surface-container-lowest": "#ffffff", "on-tertiary-fixed-variant": "#5f4100", "surface-dim": "#dcdad1", "primary-container": "#163d32", "on-tertiary": "#ffffff", "surface-container-high": "#eae8df", "surface-container-low": "#f6f4eb", "outline-variant": "#c1c8c4", "secondary-container": "#b7efd4", "inverse-on-surface": "#f3f1e8", "on-tertiary-fixed": "#271900", "surface-tint": "#406659", "on-error": "#ffffff", "surface-container": "#f0eee5", "surface": "#fbf9f0", "background": "#fbf9f0", "surface-container-highest": "#e4e3da", "on-secondary-fixed-variant": "#19503d", "surface-bright": "#fbf9f0", "on-primary": "#ffffff", "surface-variant": "#e4e3da", "on-error-container": "#93000a", "on-primary-fixed-variant": "#284e42", "outline": "#717975", "error": "#ba1a1a", "primary-fixed-dim": "#a6cfc0", "on-background": "#1b1c17", "inverse-surface": "#30312b", "tertiary-container": "#4a3200", "secondary-fixed-dim": "#9bd2b9", "secondary-fixed": "#b7efd4", "tertiary-fixed-dim": "#f2be61", "inverse-primary": "#a6cfc0", "on-surface": "#1b1c17", "tertiary": "#2e1e00" }, borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, spacing: { "space-lg": "1.5rem", "space-md": "1rem", "space-xs": "0.25rem", "margin-lg": "4rem", "margin": "1.25rem", "space-xl": "2.5rem", "gutter": "1rem", "margin-md": "2.5rem", "gutter-md": "1.5rem", "space-sm": "0.5rem" }, fontFamily: { "stat-display": ["Plus Jakarta Sans"], "display-lg": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"], "headline-sm": ["Plus Jakarta Sans"], "body-sm": ["Inter"], "headline-lg-mobile": ["Plus Jakarta Sans"], "display-lg-mobile": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "body-lg": ["Inter"], "label-sm": ["Inter"], "body-md": ["Inter"], "label-md": ["Inter"] }, fontSize: { "stat-display": ["44px", { lineHeight: "48px", letterSpacing: "-0.03em", fontWeight: "700" }], "display-lg": ["48px", { lineHeight: "56px", letterSpacing: "-0.03em", fontWeight: "700" }], "headline-lg": ["32px", { lineHeight: "40px", letterSpacing: "-0.02em", fontWeight: "600" }], "headline-sm": ["20px", { lineHeight: "28px", fontWeight: "600" }], "body-sm": ["13px", { lineHeight: "20px", fontWeight: "400" }], "headline-lg-mobile": ["26px", { lineHeight: "34px", letterSpacing: "-0.015em", fontWeight: "600" }], "display-lg-mobile": ["36px", { lineHeight: "44px", letterSpacing: "-0.02em", fontWeight: "700" }], "headline-md": ["24px", { lineHeight: "32px", letterSpacing: "-0.01em", fontWeight: "600" }], "body-lg": ["18px", { lineHeight: "28px", fontWeight: "400" }], "label-sm": ["11px", { lineHeight: "16px", letterSpacing: "0.04em", fontWeight: "600" }], "body-md": ["15px", { lineHeight: "24px", fontWeight: "400" }], "label-md": ["13px", { lineHeight: "18px", letterSpacing: "0.02em", fontWeight: "600" }] } } } };</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface font-body-md text-on-surface flex flex-col min-h-screen"><header class="fixed top-0 w-full z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(22,61,50,0.04)] pt-safe"><div class="h-16 px-gutter flex items-center justify-between gap-space-sm"><div class="flex items-center gap-space-sm min-w-0"><span class="font-headline-sm text-headline-sm text-primary tracking-tight font-bold select-none">aira</span><div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low text-secondary"><span class="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span><span class="font-label-sm text-label-sm truncate max-w-[140px]">Bengaluru Central · AQI 68</span></div></div><div class="flex items-center gap-1 flex-shrink-0"><button aria-label="Notifications" class="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-primary transition-colors"><span class="material-symbols-outlined text-[22px]">notifications</span></button><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="flex flex-col relative w-full pt-16 pb-24 bg-surface min-h-screen"><div class="flex flex-col w-full pb-8">
+<!-- Privacy & Context Bar -->
+<section class="px-margin pt-3 pb-2 flex flex-col gap-2">
+<div class="flex items-center justify-between text-secondary">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[18px]">location_on</span>
+<span class="font-label-md text-label-md text-primary truncate">Indiranagar Collective</span>
+<span class="text-outline text-xs">·</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Week 42</span>
+</div>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container/40 text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold tracking-wide">
+        Active
+      </span>
+</div>
+<!-- Privacy Assurance Strip -->
+<div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-container-low text-on-surface-variant shadow-sm">
+<span class="material-symbols-outlined text-[16px] text-secondary flex-shrink-0" style="font-variation-settings: 'FILL' 1;">verified_user</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-tight">
+<span class="font-semibold text-primary">Aggregate data only.</span> Household details &amp; exact trips stay encrypted and private.
+      </p>
+</div>
+</section>
+<!-- Hero Collective Banner -->
+<section class="px-margin mt-2">
+<div class="relative overflow-hidden rounded-xl bg-gradient-to-br from-primary-container via-primary-container to-secondary p-space-md text-on-primary shadow-md">
+<!-- Ambient organic blur backdrop -->
+<div class="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-secondary-container/15 blur-2xl pointer-events-none"></div>
+<div class="absolute -left-10 -bottom-10 w-36 h-36 rounded-full bg-surface-tint/20 blur-xl pointer-events-none"></div>
+<div class="relative z-10 flex flex-col gap-3">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest/15 backdrop-blur-md self-start text-secondary-fixed">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-fixed animate-ping"></span>
+<span class="font-label-sm text-label-sm">142 Households Active</span>
+</div>
+<div>
+<h1 class="font-headline-lg-mobile text-headline-lg-mobile font-bold tracking-tight text-on-primary">
+            Breathe together, without sharing your routine.
+          </h1>
+<p class="font-body-sm text-body-sm text-primary-fixed-dim/90 mt-1.5 leading-snug">
+            Every clean commute, idle-free school drop-off, and ventilated kitchen adds up to measurable air relief.
+          </p>
+</div>
+<!-- Micro Impact Badges Grid -->
+<div class="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-primary-fixed-dim/15">
+<div class="flex flex-col bg-surface-container-lowest/10 backdrop-blur-sm rounded-lg p-2">
+<span class="font-label-sm text-label-sm text-primary-fixed-dim">Homes</span>
+<div class="flex items-baseline gap-1 mt-0.5">
+<span class="font-headline-sm text-headline-sm font-bold text-on-primary">142</span>
+<span class="font-label-sm text-[10px] text-secondary-fixed font-medium">+18</span>
+</div>
+<span class="font-body-sm text-[11px] text-primary-fixed-dim/75 mt-0.5 truncate">this week</span>
+</div>
+<div class="flex flex-col bg-surface-container-lowest/10 backdrop-blur-sm rounded-lg p-2">
+<span class="font-label-sm text-label-sm text-primary-fixed-dim">Clean Trips</span>
+<div class="flex items-baseline gap-0.5 mt-0.5">
+<span class="font-headline-sm text-headline-sm font-bold text-on-primary">3,420</span>
+<span class="font-label-sm text-[10px] text-primary-fixed-dim">km</span>
+</div>
+<span class="font-body-sm text-[11px] text-secondary-fixed mt-0.5 font-medium">78% of goal</span>
+</div>
+<div class="flex flex-col bg-surface-container-lowest/10 backdrop-blur-sm rounded-lg p-2">
+<span class="font-label-sm text-label-sm text-primary-fixed-dim">PM2.5 Saved</span>
+<div class="flex items-baseline gap-0.5 mt-0.5">
+<span class="font-headline-sm text-headline-sm font-bold text-secondary-fixed">18.4</span>
+<span class="font-label-sm text-[10px] text-primary-fixed-dim">kg</span>
+</div>
+<span class="font-body-sm text-[11px] text-primary-fixed-dim/75 mt-0.5 truncate">clean canopy</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Community Goal Widget -->
+<section class="px-margin mt-4">
+<div class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm">
+<div class="flex items-start justify-between gap-2 mb-3">
+<div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-secondary text-[20px]">flag_circle</span>
+<h2 class="font-headline-sm text-headline-sm text-primary">Weekly Community Goal</h2>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+            4,400 Clean Commute Kilometres across 12th Main &amp; Defence Colony
+          </p>
+</div>
+<div class="flex flex-col items-end">
+<span class="font-stat-display text-headline-sm text-secondary font-bold">78%</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Achieved</span>
+</div>
+</div>
+<!-- Segmented Visual Progress Bar -->
+<div class="relative w-full h-3 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full rounded-full bg-gradient-to-r from-secondary to-primary-container transition-all duration-700 ease-out" style="width: 78%;"></div>
+</div>
+<!-- Milestone Trackers -->
+<div class="grid grid-cols-3 gap-2 mt-3 pt-2 text-center">
+<div class="flex flex-col items-center">
+<div class="w-5 h-5 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container mb-1">
+<span class="material-symbols-outlined text-[13px] font-bold">check</span>
+</div>
+<span class="font-label-sm text-label-sm font-semibold text-primary">2,000 km</span>
+<span class="font-body-sm text-[11px] text-secondary">Reached Tue</span>
+</div>
+<div class="flex flex-col items-center">
+<div class="w-5 h-5 rounded-full bg-primary flex items-center justify-center text-on-primary mb-1 shadow-sm">
+<span class="material-symbols-outlined text-[12px]">directions_bike</span>
+</div>
+<span class="font-label-sm text-label-sm font-bold text-primary">3,420 km</span>
+<span class="font-body-sm text-[11px] text-on-surface-variant font-medium">Active Pace</span>
+</div>
+<div class="flex flex-col items-center">
+<div class="w-5 h-5 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface-variant mb-1">
+<span class="material-symbols-outlined text-[13px]">park</span>
+</div>
+<span class="font-label-sm text-label-sm font-semibold text-primary">4,400 km</span>
+<span class="font-body-sm text-[11px] text-on-secondary-container font-semibold">Tree Unlock (980km)</span>
+</div>
+</div>
+<!-- Community Perk Teaser -->
+<div class="mt-3 p-2.5 rounded-lg bg-surface-container-low flex items-center justify-between">
+<div class="flex items-center gap-2 min-w-0">
+<div class="w-7 h-7 rounded-full bg-tertiary-fixed flex items-center justify-center text-on-tertiary-fixed flex-shrink-0">
+<span class="material-symbols-outlined text-[16px]">nature</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface truncate">
+            Unlocks <span class="font-semibold text-primary">25 native saplings</span> with BBMP Ward 112
+          </p>
+</div>
+<span class="font-label-sm text-label-sm text-secondary font-semibold pl-2 flex-shrink-0">Fri reward</span>
+</div>
+</div>
+</section>
+<!-- Community Clean-Air Challenges -->
+<section class="px-margin mt-5">
+<div class="flex items-center justify-between mb-3">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-primary">Neighbourhood Challenges</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Opt-in micro commitments for fresher air</p>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-surface-container font-label-sm text-label-sm text-secondary font-semibold">
+        3 Active
+      </span>
+</div>
+<div class="flex flex-col gap-3">
+<!-- Challenge Card 1: Car-Free Commute (Joined) -->
+<div class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm transition-all">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<div class="w-10 h-10 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container flex-shrink-0">
+<span class="material-symbols-outlined text-[22px]">directions_walk</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="font-label-sm text-[11px] px-2 py-0.5 rounded-md bg-secondary-container/50 text-on-secondary-fixed-variant font-medium">Mobility</span>
+<span class="font-label-sm text-[11px] text-on-surface-variant">Ends Sunday</span>
+</div>
+<h3 class="font-headline-sm text-[17px] font-semibold text-primary mt-0.5 leading-tight">
+                Car-Free Morning Commute Week
+              </h3>
+</div>
+</div>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-2.5 leading-snug">
+          Opt for walking, metro, or cycling for short errands within 3km radius before 11:00 AM.
+        </p>
+<!-- Stats strip -->
+<div class="flex items-center justify-between py-2 px-3 mt-3 rounded-lg bg-surface-container-low">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-secondary text-[16px]">groups</span>
+<span class="font-label-sm text-label-sm text-on-surface"><span class="font-semibold text-primary">86</span> homes in</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-secondary text-[16px]">trending_up</span>
+<span class="font-label-sm text-label-sm text-on-surface"><span class="font-semibold text-primary">2,140</span> km logged</span>
+</div>
+</div>
+<!-- Action Button (Joined State) -->
+<div class="mt-3 flex items-center gap-2">
+<button class="w-full h-11 px-4 rounded-full bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold flex items-center justify-center gap-1.5 hover:bg-surface-container-highest transition-colors active:scale-[0.99]" id="challenge-btn-1" onclick="toggleChallenge(1)" type="button">
+<span class="material-symbols-outlined text-[18px] text-secondary">check_circle</span>
+<span id="challenge-btn-label-1">Joined · Leave Challenge</span>
+</button>
+</div>
+</div>
+<!-- Challenge Card 2: No-Idling School Zone -->
+<div class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm transition-all">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-primary flex-shrink-0">
+<span class="material-symbols-outlined text-[22px]">mode_fan_off</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="font-label-sm text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant font-medium">School Zone</span>
+<span class="font-label-sm text-[11px] text-secondary font-medium">Ongoing</span>
+</div>
+<h3 class="font-headline-sm text-[17px] font-semibold text-primary mt-0.5 leading-tight">
+                No-Idling School Gate Zone
+              </h3>
+</div>
+</div>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-2.5 leading-snug">
+          Turn off engines while waiting during morning pickup near National Public School &amp; Sophia perimeter.
+        </p>
+<!-- Stats strip -->
+<div class="flex items-center justify-between py-2 px-3 mt-3 rounded-lg bg-surface-container-low">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-secondary text-[16px]">groups</span>
+<span class="font-label-sm text-label-sm text-on-surface"><span class="font-semibold text-primary">54</span> households pledge</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-secondary text-[16px]">air</span>
+<span class="font-label-sm text-label-sm text-secondary font-semibold">41% peak drop</span>
+</div>
+</div>
+<!-- Action Button -->
+<div class="mt-3">
+<button class="w-full h-11 px-4 rounded-full bg-primary-container text-on-primary font-label-md text-label-md font-semibold flex items-center justify-center gap-1.5 hover:bg-secondary transition-colors active:scale-[0.99] shadow-sm" id="challenge-btn-2" onclick="toggleChallenge(2)" type="button">
+<span class="material-symbols-outlined text-[18px]">add_circle</span>
+<span id="challenge-btn-label-2">Join Challenge</span>
+</button>
+</div>
+</div>
+<!-- Challenge Card 3: Kitchen Exhaust Habit -->
+<div class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm transition-all">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-primary flex-shrink-0">
+<span class="material-symbols-outlined text-[22px]">skillet</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="font-label-sm text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant font-medium">Indoor Habit</span>
+<span class="font-label-sm text-[11px] text-tertiary-container font-semibold">14-Day Streak</span>
+</div>
+<h3 class="font-headline-sm text-[17px] font-semibold text-primary mt-0.5 leading-tight">
+                Clean Cooking &amp; Exhaust Habit
+              </h3>
+</div>
+</div>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-2.5 leading-snug">
+          Run your exhaust hood 10 mins before &amp; after frying to prevent shared ventilation corridor buildup.
+        </p>
+<!-- Stats strip -->
+<div class="flex items-center justify-between py-2 px-3 mt-3 rounded-lg bg-surface-container-low">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-secondary text-[16px]">groups</span>
+<span class="font-label-sm text-label-sm text-on-surface"><span class="font-semibold text-primary">98</span> households active</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-secondary text-[16px]">verified</span>
+<span class="font-label-sm text-label-sm text-primary font-semibold">Top Ranked</span>
+</div>
+</div>
+<!-- Action Button -->
+<div class="mt-3">
+<button class="w-full h-11 px-4 rounded-full bg-primary-container text-on-primary font-label-md text-label-md font-semibold flex items-center justify-center gap-1.5 hover:bg-secondary transition-colors active:scale-[0.99] shadow-sm" id="challenge-btn-3" onclick="toggleChallenge(3)" type="button">
+<span class="material-symbols-outlined text-[18px]">add_circle</span>
+<span id="challenge-btn-label-3">Join Challenge</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- Sustainable Neighbourhood Activities -->
+<section class="px-margin mt-5">
+<div class="flex items-center justify-between mb-3">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-primary">Micro-Actions This Week</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Low-friction communal impact routines</p>
+</div>
+<span class="material-symbols-outlined text-secondary text-[22px]">energy_savings_leaf</span>
+</div>
+<!-- Quick Action Cards Grid -->
+<div class="flex flex-col gap-2.5">
+<!-- Activity 1 -->
+<div class="flex items-center justify-between p-3 rounded-xl bg-surface-container-lowest shadow-sm gap-3">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-11 h-11 rounded-lg bg-surface-container-low flex items-center justify-center text-primary flex-shrink-0">
+<span class="material-symbols-outlined text-[22px] text-secondary">nordic_walking</span>
+</div>
+<div class="min-w-0">
+<h4 class="font-headline-sm text-[15px] font-semibold text-primary truncate">Morning Walkpool</h4>
+<p class="font-body-sm text-[12px] text-on-surface-variant truncate">Shaded tree canopies · 7:30 AM daily</p>
+</div>
+</div>
+<button class="h-9 px-3.5 rounded-full bg-surface-container-high text-primary font-label-sm text-label-sm font-semibold hover:bg-surface-container-highest transition-colors active:scale-95 flex-shrink-0" onclick="toastAction('Joined morning walkpool group route')" type="button">
+          Try This
+        </button>
+</div>
+<!-- Activity 2 -->
+<div class="flex items-center justify-between p-3 rounded-xl bg-surface-container-lowest shadow-sm gap-3">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-11 h-11 rounded-lg bg-surface-container-low flex items-center justify-center text-primary flex-shrink-0">
+<span class="material-symbols-outlined text-[22px] text-secondary">water_drop</span>
+</div>
+<div class="min-w-0">
+<h4 class="font-headline-sm text-[15px] font-semibold text-primary truncate">Weekend Tree-Care Walk</h4>
+<p class="font-body-sm text-[12px] text-on-surface-variant truncate">Water young avenue saplings · Sat 8 AM</p>
+</div>
+</div>
+<button class="h-9 px-3.5 rounded-full bg-surface-container-high text-primary font-label-sm text-label-sm font-semibold hover:bg-surface-container-highest transition-colors active:scale-95 flex-shrink-0" onclick="toastAction('Reminder set for Saturday sapling care')" type="button">
+          Try This
+        </button>
+</div>
+<!-- Activity 3 -->
+<div class="flex items-center justify-between p-3 rounded-xl bg-surface-container-lowest shadow-sm gap-3">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-11 h-11 rounded-lg bg-surface-container-low flex items-center justify-center text-primary flex-shrink-0">
+<span class="material-symbols-outlined text-[22px] text-secondary">electric_moped</span>
+</div>
+<div class="min-w-0">
+<h4 class="font-headline-sm text-[15px] font-semibold text-primary truncate">EV &amp; Cycle-Only Errands</h4>
+<p class="font-body-sm text-[12px] text-on-surface-variant truncate">Quiet market runs after 6:00 PM</p>
+</div>
+</div>
+<button class="h-9 px-3.5 rounded-full bg-surface-container-high text-primary font-label-sm text-label-sm font-semibold hover:bg-surface-container-highest transition-colors active:scale-95 flex-shrink-0" onclick="toastAction('Pledged EV-only evening errands')" type="button">
+          Try This
+        </button>
+</div>
+</div>
+</section>
+<!-- Interactive Feedback Pill Notification Toast -->
+<div class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-300" id="interactive-toast">
+<div class="px-4 py-2 rounded-full bg-primary text-on-primary text-label-sm font-label-sm shadow-xl flex items-center gap-2">
+<span class="material-symbols-outlined text-secondary-fixed text-[18px]">eco</span>
+<span id="toast-text">Updated Circle status</span>
+</div>
+</div>
+</div>
+<script>
+  const challengeStates = {
+    1: true,
+    2: false,
+    3: false
+  };
+
+  function toggleChallenge(id) {
+    const isJoined = challengeStates[id];
+    challengeStates[id] = !isJoined;
+    const btn = document.getElementById('challenge-btn-' + id);
+    const label = document.getElementById('challenge-btn-label-' + id);
+
+    if (challengeStates[id]) {
+      btn.className = "w-full h-11 px-4 rounded-full bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold flex items-center justify-center gap-1.5 hover:bg-surface-container-highest transition-colors active:scale-[0.99]";
+      btn.innerHTML = `<span class="material-symbols-outlined text-[18px] text-secondary">check_circle</span><span>Joined · Leave Challenge</span>`;
+      showToast("Challenge added to your weekly routine");
+    } else {
+      btn.className = "w-full h-11 px-4 rounded-full bg-primary-container text-on-primary font-label-md text-label-md font-semibold flex items-center justify-center gap-1.5 hover:bg-secondary transition-colors active:scale-[0.99] shadow-sm";
+      btn.innerHTML = `<span class="material-symbols-outlined text-[18px]">add_circle</span><span>Join Challenge</span>`;
+      showToast("Left challenge for now");
+    }
+  }
+
+  function toastAction(message) {
+    showToast(message);
+  }
+
+  function showToast(message) {
+    const toast = document.getElementById('interactive-toast');
+    const toastText = document.getElementById('toast-text');
+    if (!toast || !toastText) return;
+    toastText.textContent = message;
+    toast.classList.remove('opacity-0');
+    toast.classList.add('opacity-100');
+    setTimeout(() => {
+      toast.classList.remove('opacity-100');
+      toast.classList.add('opacity-0');
+    }, 2400);
+  }
+</script></main><nav class="fixed bottom-0 w-full z-50 pb-safe bg-surface/90 backdrop-blur-xl shadow-[0_-2px_12px_rgba(22,61,50,0.05)]" data-active-classes="text-primary-container font-semibold"><div class="flex justify-around items-center h-16 px-2"><a class="flex flex-col items-center justify-center gap-0.5 min-w-[56px] h-12 text-on-surface-variant transition-colors hover:text-primary" data-path="today" href="#"><span class="material-symbols-outlined text-[22px]">nest_eco_leaf</span><span class="font-label-sm text-label-sm">Today</span></a><a class="flex flex-col items-center justify-center gap-0.5 min-w-[56px] h-12 text-on-surface-variant transition-colors hover:text-primary" data-path="routine" href="#"><span class="material-symbols-outlined text-[22px]">radar</span><span class="font-label-sm text-label-sm">Routine</span></a><a class="flex flex-col items-center justify-center gap-0.5 min-w-[56px] h-12 text-on-surface-variant transition-colors hover:text-primary" data-path="air-coach" href="#"><span class="material-symbols-outlined text-[22px]">airware</span><span class="font-label-sm text-label-sm">Air Coach</span></a><a class="flex flex-col items-center justify-center gap-0.5 min-w-[56px] h-12 text-on-surface-variant transition-colors hover:text-primary" data-path="impact" href="#"><span class="material-symbols-outlined text-[22px]">shield_with_heart</span><span class="font-label-sm text-label-sm">Impact</span></a><a class="flex flex-col items-center justify-center gap-0.5 min-w-[56px] h-12 text-on-surface-variant transition-colors hover:text-primary" data-path="ask-aira" href="#"><span class="material-symbols-outlined text-[22px]">auto_awesome</span><span class="font-label-sm text-label-sm">Ask Aira</span></a></div></nav></body></html>

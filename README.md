@@ -1,11 +1,37 @@
-<div align="center">
+# Aira — Clean Air Intelligence Companion
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A calm, botanical-minimalist web companion that helps households interpret local air quality data and plan practical daily adjustments across home, commute, and outdoor activity windows.
 
-  <h1>Built with AI Studio</h2>
+## Setup
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+```bash
+npm install
+npm run dev
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+For production builds:
 
-</div>
+```bash
+npm run build
+```
+
+## Implemented Screens
+
+- **Today (`today`)** — Household air briefing, station switcher, AQI/PM2.5 forecast chart, priority recommendations, family member cards, Ask Aira quick entry, and printable/downloadable family report.
+- **Onboarding (`onboarding`)** — 4-step household setup wizard (Location, Household & Sensitivities, Daily Routine, Equipment & Budget) persisted to local storage.
+- **Routine Radar (`routine-radar`)** — 24-hour trajectory chart, Original vs. Suggested routine comparison, cleanest outdoor windows, practical swaps, and trade-offs explainer.
+- **Indoor Air Coach (`indoor-air-coach`)** — Multi-room zone cards distinguishing `Measured`, `Estimated`, and `Unavailable` nodes, 24-hour indoor/outdoor chart, botanical realism card, priority actions, and Free / Low-cost / Equipment-based habits.
+- **Impact Receipts (`impact-receipts`)** — Weekly rhythm visualization, sustainable alternatives adopted, filterable action receipts with expandable calculation assumptions, and environmental transparency notes.
+- **Neighbourhood Circle (`neighbourhood-circle`)** — Aggregate-only collective goals, community clean-air challenges, and micro-action pledges.
+- **Ask Aira (`ask-aira`)** — Conversational guidance stream with embedded action cards, suggested prompts, live indoor/outdoor context, and error recovery.
+- **Profile & Settings (`settings-profile`)** — Household member and schedule management, location preferences, notification controls, data source sync status, privacy toggles, and onboarding re-entry.
+
+## Architecture & Service Layer
+
+All data access and conversational AI calls go through typed service abstractions in `src/services/airaService.ts` (`airQualityService`, `routineService`, `indoorCoachService`, `impactService`, `communityService`, `householdService`, `assistantService`), structured for seamless replacement with a FastAPI backend and server-side Gemini integration without storing secrets in frontend code.
+
+## Demo Data & Transparency Notes
+
+- Station readings, hourly forecasts, indoor telemetry, and community metrics in this frontend build use demonstration sample data clearly labeled as `Sample` or `Demo`.
+- Estimates (such as avoided CO₂e from metro commutes) display their underlying assumptions in expandable drawers.
+- Individual habits protect indoor breathing zones and support sustainable routines; they do not directly lower neighborhood-wide AQI readings.

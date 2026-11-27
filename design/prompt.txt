@@ -1,0 +1,445 @@
+PROJECT: AIRA — FRONTEND IMPLEMENTATION
+You are acting as a senior frontend engineer, UI implementation specialist, and software architect.
+I am providing you with the complete visual design references for Aira, a GenAI-powered clean-air companion that helps families and communities navigate severe winter smog and urban air pollution.
+Your task is to transform these approved designs into a fully functional, responsive frontend application.
+This is an implementation task, not a redesign task.
+1. UNDERSTAND THE PROVIDED REFERENCES FIRST
+I have provided:
+
+
+Desktop screen exports for all application scenes.
+
+Mobile screen exports for all application scenes.
+
+Additional visual references for photography, illustrations, icons, and animations.
+Before writing code:
+
+
+Examine every provided reference image.
+
+Identify which desktop and mobile screenshots correspond to each scene.
+
+Understand the navigation structure and relationships between screens.
+
+Identify reusable components, spacing, typography, colors, card styles, and interaction patterns.
+
+Understand how images, illustrations, and animations are used.
+
+Identify responsive differences between desktop and mobile designs.
+Do not ignore any reference image.
+If a particular interaction cannot be inferred from the screenshots, implement a sensible, consistent interaction without changing the approved visual design.
+2. NON-NEGOTIABLE DESIGN REQUIREMENTS
+The Stitch designs are the source of truth.
+Reproduce the designs as closely as possible.
+Preserve:
+
+
+The existing botanical-minimalist visual identity.
+
+Light theme and forest-green color palette.
+
+Typography and text hierarchy.
+
+Layout dimensions and spacing.
+
+Card structure, shadows, and rounded corners.
+
+Sidebar and navigation appearance.
+
+Buttons, icons, input fields, and charts.
+
+Nature photography and visual treatments.
+
+Subtle animated botanical elements.
+Do not:
+
+
+Redesign existing screens.
+
+Replace the visual identity with a generic dashboard template.
+
+Introduce an unrelated color palette.
+
+Remove sections because they seem unnecessary.
+
+Invent additional dashboard sections.
+
+Replace real visual references with generic emoji.
+
+Make mobile screens simple scaled-down desktop versions.
+The desktop and mobile versions must each follow their respective references.
+Use the actual provided image assets wherever possible.
+3. TECHNOLOGY STACK
+Build the frontend using:
+
+
+React
+
+TypeScript
+
+Vite
+
+Tailwind CSS, if compatible with the implementation environment
+
+Lucide icons or the icon assets provided in the references
+
+Recharts for data visualizations, if required
+Use clean, modular, reusable components.
+Recommended project structure:
+aira/
+├── public/
+│   ├── images/
+│   ├── icons/
+│   └── animations/
+├── src/
+│   ├── assets/
+│   ├── components/
+│   │   ├── layout/
+│   │   ├── navigation/
+│   │   ├── dashboard/
+│   │   ├── cards/
+│   │   ├── charts/
+│   │   ├── forms/
+│   │   └── common/
+│   ├── pages/
+│   │   ├── Onboarding/
+│   │   ├── Today/
+│   │   ├── RoutineRadar/
+│   │   ├── IndoorAirCoach/
+│   │   ├── ImpactReceipts/
+│   │   ├── NeighbourhoodCircle/
+│   │   ├── AskAira/
+│   │   └── Settings/
+│   ├── services/
+│   ├── hooks/
+│   ├── types/
+│   ├── data/
+│   ├── utils/
+│   ├── styles/
+│   ├── App.tsx
+│   └── main.tsx
+├── package.json
+├── .env.example
+└── README.md
+You may adjust the structure when technically necessary, but maintain clear separation of concerns.
+4. APPLICATION SCENES
+Implement all the following scenes using their corresponding visual references.
+A. Onboarding
+
+
+Welcome experience.
+
+Location selection.
+
+Household preferences.
+
+Daily schedule.
+
+Budget preferences.
+
+Indoor environment and equipment preferences.
+
+Multi-step progress.
+
+Validation and navigation between steps.
+B. Today Dashboard
+
+
+Main family air-plan overview.
+
+Air-quality information.
+
+Today's priority recommendations.
+
+Daily activity overview.
+
+Relevant alerts and suggestions.
+
+Navigation to other scenes.
+This is the primary landing screen.
+C. Routine Radar
+
+
+Daily activity timeline.
+
+Suggested activity times.
+
+Lower-emission alternatives.
+
+Routine comparisons.
+
+Exposure-related explanations.
+D. Indoor Air Coach
+
+
+Indoor air-quality overview.
+
+Ventilation recommendations.
+
+Free and low-cost actions.
+
+Equipment-based recommendations.
+
+Prioritized household actions.
+E. Impact Receipts
+
+
+Completed actions.
+
+Weekly activity progress.
+
+Estimated emissions avoided where supported.
+
+Time shifted away from forecast high-pollution periods.
+
+Individual impact receipts.
+F. Neighbourhood Circle
+
+
+Community challenges.
+
+Aggregate participation.
+
+Shared goals.
+
+Progress indicators.
+
+Privacy-conscious community interactions.
+G. Ask Aira
+
+
+Conversational AI interface.
+
+Chat history within the current session.
+
+Suggested questions.
+
+Contextual response cards.
+
+Loading and error states.
+For now, implement a frontend chat experience with a mock assistant service. Keep the service architecture ready for the later Gemini integration.
+H. Profile and Settings
+
+
+Household preferences.
+
+Location settings.
+
+Schedule preferences.
+
+Budget preferences.
+
+Notification controls.
+
+Privacy settings.
+
+Data-source information.
+5. FUNCTIONALITY REQUIREMENTS
+The application must be more than a collection of static screenshots.
+Implement:
+
+
+Working navigation between all scenes.
+
+Responsive navigation for desktop and mobile.
+
+Functional buttons and interactive cards.
+
+Form inputs and validation.
+
+Onboarding progression.
+
+Selectable preferences.
+
+Interactive charts where appropriate.
+
+Expandable information sections.
+
+Working tabs and filters.
+
+Chat input and mock responses.
+
+Loading, empty, and error states.
+
+Persistent basic preferences using local storage where appropriate.
+Do not create buttons that look functional but do nothing.
+Use realistic interactions that match the intended purpose of each screen.
+6. DATA AND SERVICE ARCHITECTURE
+The frontend must be ready for a separate Python FastAPI backend.
+Create service abstractions for:
+
+
+Air-quality information.
+
+Weather and pollutant forecasts.
+
+Daily recommendations.
+
+Household preferences.
+
+Impact calculations.
+
+AI assistant conversations.
+For this implementation phase, use clearly separated mock services and sample data.
+Do not hardcode mock data directly throughout UI components.
+Keep data models and service interfaces reusable so that mock services can later be replaced with real API integrations.
+Important data integrity requirements:
+
+
+Never present mock AQI readings as live readings.
+
+Clearly identify demonstration data.
+
+Distinguish measured observations from forecasts and estimates.
+
+Include source and timestamp placeholders.
+
+Never fabricate emissions reductions or health benefits.
+
+Do not imply that individual actions directly reduce neighborhood AQI.
+
+Provide sensible unavailable-data states.
+7. GEMINI INTEGRATION PREPARATION
+Do not implement the actual Gemini API connection yet.
+Prepare a clean AI service interface that can later connect to Gemini through the backend.
+The frontend must never contain:
+
+
+Gemini API keys.
+
+Private provider credentials.
+
+Hardcoded secrets.
+
+Direct privileged API calls.
+The eventual architecture will be:
+Frontend (React) → Backend (FastAPI) → Gemini API / Environmental Data Providers.
+Keep this separation intact.
+8. RESPONSIVE IMPLEMENTATION
+Implement and verify both desktop and mobile layouts.
+Desktop:
+
+
+Follow the supplied desktop references.
+
+Preserve the sidebar and dashboard proportions.
+
+Use available screen space effectively.
+
+Maintain the intended card arrangements.
+Mobile:
+
+
+Follow the supplied mobile references.
+
+Adapt navigation appropriately.
+
+Reorganize cards and charts without losing information.
+
+Make forms and controls touch-friendly.
+
+Prevent horizontal overflow.
+
+Maintain readable typography.
+Support intermediate tablet widths as well.
+9. CODE QUALITY AND SECURITY
+Write maintainable TypeScript.
+Requirements:
+
+
+Use reusable components.
+
+Define clear TypeScript interfaces and types.
+
+Avoid unnecessary dependencies.
+
+Avoid duplicated logic.
+
+Separate UI, business logic, and data services.
+
+Validate user inputs.
+
+Handle errors gracefully.
+
+Keep secrets out of frontend code.
+
+Avoid unsafe HTML rendering.
+
+Use semantic HTML and accessible labels.
+
+Support keyboard navigation.
+
+Respect reduced-motion preferences.
+10. TESTING AND VERIFICATION
+After implementation:
+
+
+Run the development server.
+
+Verify that all routes and navigation work.
+
+Check every screen against its supplied desktop reference.
+
+Check every screen against its supplied mobile reference.
+
+Test interactive elements.
+
+Test forms and validation.
+
+Check for console errors.
+
+Check for TypeScript errors.
+
+Check responsive behavior.
+
+Fix obvious visual mismatches and broken interactions.
+Do not claim that something has been tested unless it has actually been tested.
+11. IMPLEMENTATION PRIORITIES
+Work in this order:
+
+
+Project setup and design tokens.
+
+Shared application layout and navigation.
+
+Reusable components.
+
+Onboarding.
+
+Today Dashboard.
+
+Routine Radar.
+
+Indoor Air Coach.
+
+Impact Receipts.
+
+Neighbourhood Circle.
+
+Ask Aira.
+
+Profile and Settings.
+
+Responsive refinements and testing.
+Keep the implementation coherent throughout.
+Do not sacrifice visual fidelity for speed.
+12. FINAL DELIVERABLE
+Deliver a complete, runnable frontend project.
+Include:
+
+
+All implemented scenes.
+
+Responsive desktop and mobile layouts.
+
+Reusable UI components.
+
+Mock data and service abstractions.
+
+Functional navigation and interactions.
+
+Environment variable example.
+
+README with setup and execution instructions.
+The project must be ready for the next phase: integration with a Python FastAPI backend, environmental data providers, and Gemini.
+Final instruction: Build Aira as one cohesive, polished application that faithfully implements the supplied Stitch designs. Do not treat the reference screenshots as loose inspiration. They are the implementation specification. You can hotlink images from the html

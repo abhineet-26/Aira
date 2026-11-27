@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "outline-variant": "#c1c8c4", "on-error": "#ffffff", "secondary-fixed": "#b7efd4", "background": "#fbf9f0", "tertiary": "#2e1e00", "on-tertiary-fixed-variant": "#5f4100", "on-surface-variant": "#414845", "tertiary-fixed-dim": "#f2be61", "surface-tint": "#406659", "inverse-on-surface": "#f3f1e8", "secondary-container": "#b7efd4", "on-secondary-fixed-variant": "#19503d", "on-secondary": "#ffffff", "primary-fixed": "#c2ecdb", "surface-container": "#f0eee5", "on-tertiary-fixed": "#271900", "primary-fixed-dim": "#a6cfc0", "on-error-container": "#93000a", "surface-container-high": "#eae8df", "on-tertiary-container": "#c7983f", "primary-container": "#163d32", "primary": "#00271d", "on-primary-container": "#80a899", "inverse-primary": "#a6cfc0", "surface": "#fbf9f0", "secondary": "#346853", "surface-dim": "#dcdad1", "on-background": "#1b1c17", "error": "#ba1a1a", "surface-container-low": "#f6f4eb", "tertiary-container": "#4a3200", "inverse-surface": "#30312b", "secondary-fixed-dim": "#9bd2b9", "on-secondary-fixed": "#002116", "on-primary-fixed": "#002018", "surface-container-lowest": "#ffffff", "error-container": "#ffdad6", "on-surface": "#1b1c17", "on-secondary-container": "#3a6e59", "on-primary-fixed-variant": "#284e42", "surface-variant": "#e4e3da", "on-tertiary": "#ffffff", "tertiary-fixed": "#ffdeaa", "surface-bright": "#fbf9f0", "surface-container-highest": "#e4e3da", "outline": "#717975", "on-primary": "#ffffff" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "gutter-md": "1.5rem", "space-md": "1rem", "space-lg": "1.5rem", "margin-lg": "4rem", "space-xl": "2.5rem", "space-sm": "0.5rem", "gutter": "1rem", "space-xs": "0.25rem", "margin-md": "2.5rem", "margin": "1.25rem" }, "fontFamily": { "body-lg": ["Inter"], "label-md": ["Inter"], "label-sm": ["Inter"], "headline-sm": ["Plus Jakarta Sans"], "body-md": ["Inter"], "stat-display": ["Plus Jakarta Sans"], "display-lg-mobile": ["Plus Jakarta Sans"], "body-sm": ["Inter"], "headline-lg-mobile": ["Plus Jakarta Sans"], "display-lg": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"] }, "fontSize": { "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }], "label-md": ["13px", { "lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "600" }], "label-sm": ["11px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "600" }], "headline-sm": ["20px", { "lineHeight": "28px", "fontWeight": "600" }], "body-md": ["15px", { "lineHeight": "24px", "fontWeight": "400" }], "stat-display": ["44px", { "lineHeight": "48px", "letterSpacing": "-0.03em", "fontWeight": "700" }], "display-lg-mobile": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }], "headline-lg-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.015em", "fontWeight": "600" }], "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.03em", "fontWeight": "700" }], "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }] } } } };</script></head><body class="bg-surface font-body-md text-on-surface antialiased"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-low z-50 flex flex-col justify-between p-space-md shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="flex flex-col gap-space-lg"><div class="flex items-center gap-space-sm px-space-sm pt-space-xs"><img alt="Aira Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrCW3LshfOVK4Q7iuRLbdL40qrf9gws0Yoyu-0H73ZgYMf7coWkFnBR8EnNHqMCzALKDZ-xSf1OkzYUsBf-ch8CostqpEi3Z2jThTtGKVY-frDTm1Ip_xICdqX5xW5fpy2Hiiylwq0CrSWoijpPWPMsbhEZl97Lw6-Ye0J43MawsxVSYble8G9vI2baWTmXwfC6kvkdr8seQEtC-8_iQ4fM1dm_V25knooEy2D1X2Hs"/><div class="flex flex-col"><div class="flex items-center gap-space-xs"><span class="font-headline-sm text-headline-sm text-primary">Aira</span><span class="px-space-xs py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm uppercase tracking-wide">Companion</span></div><span class="font-label-sm text-label-sm text-on-surface-variant">Clean Air Intelligence</span></div></div><nav class="flex flex-col gap-space-xs px-space-xs" data-active-classes="bg-primary-container text-on-primary-container font-headline-sm"><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="today" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-xl">nest_eco_leaf</span><span class="font-body-md text-body-md font-medium">Today</span></div><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span></a><a aria-current="page" class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl transition-all bg-primary-container text-on-primary-container font-headline-sm" data-path="routine-radar" href="#"><span class="material-symbols-outlined text-xl">radar</span><span class="font-body-md text-body-md font-medium">Routine Radar</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="indoor-air-coach" href="#"><span class="material-symbols-outlined text-xl">air</span><span class="font-body-md text-body-md font-medium">Indoor Air Coach</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="impact-receipts" href="#"><span class="material-symbols-outlined text-xl">receipt_long</span><span class="font-body-md text-body-md font-medium">Impact Receipts</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="neighbourhood-circle" href="#"><span class="material-symbols-outlined text-xl">nature_people</span><span class="font-body-md text-body-md font-medium">Neighbourhood Circle</span></a><a class="flex items-center justify-between px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="ask-aira" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-xl text-secondary">auto_awesome</span><span class="font-body-md text-body-md font-medium">Ask Aira</span></div><span class="px-space-xs py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">GenAI</span></a></nav></div><div class="flex flex-col gap-space-sm pt-space-md"><div class="p-space-sm rounded-xl bg-surface-container border border-surface-variant flex flex-col gap-space-xs"><div class="flex items-center justify-between"><span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Active Node</span><span class="flex items-center gap-1 font-label-sm text-label-sm text-secondary font-medium"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>Online</span></div><div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-lg text-primary">mode_fan</span><span class="font-body-sm text-body-sm text-on-surface font-medium truncate">Living Room Purifier</span></div><span class="font-label-sm text-label-sm text-on-surface-variant pl-6">Eco Active · 32 AQI</span></div><div class="flex flex-col gap-space-xs"><a class="flex items-center justify-between p-space-xs rounded-xl hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="settings-profile" href="#"><div class="flex items-center gap-space-sm"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCEoMmAtX-_VF9KdzY7NR9TCtT5WrKpac3LpJ-1DMLnDN6avlhHhTe22oLrBhFp9jS10UA5bzL0HyNcvzTRPtlteIwFVE3jBZcucy7FMRkGLm-zm3EzZyMAVn9DlL-PdIpVZSSZoB6Tcx0e4F-cWbqDYxhk8gJieQccLfRrpH7IB8Ie12mQ1UIQqov775eX39bqpaB23yBlBcTFfnwIPL1NaFwd8g6g8rhiD5xT6HA"/><div class="flex flex-col text-left"><span class="font-body-sm text-body-sm text-on-surface font-semibold truncate">Ananya Sharma</span><span class="font-label-sm text-label-sm text-on-surface-variant">Profile &amp; Settings</span></div></div><span class="material-symbols-outlined text-on-surface-variant text-lg">tune</span></a><a class="flex items-center justify-between px-space-sm py-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="onboarding-household-setup" href="#"><span class="font-label-sm text-label-sm">Onboarding / Household Setup</span><span class="material-symbols-outlined text-sm">arrow_forward</span></a></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 flex items-center justify-between px-space-xl"><div class="flex items-center gap-space-md"><img alt="Aira Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrCW3LshfOVK4Q7iuRLbdL40qrf9gws0Yoyu-0H73ZgYMf7coWkFnBR8EnNHqMCzALKDZ-xSf1OkzYUsBf-ch8CostqpEi3Z2jThTtGKVY-frDTm1Ip_xICdqX5xW5fpy2Hiiylwq0CrSWoijpPWPMsbhEZl97Lw6-Ye0J43MawsxVSYble8G9vI2baWTmXwfC6kvkdr8seQEtC-8_iQ4fM1dm_V25knooEy2D1X2Hs"/><span class="font-headline-sm text-headline-sm text-primary">Aira Workspace</span></div><div class="flex items-center gap-space-md"><div class="flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md"><span class="material-symbols-outlined text-sm text-secondary">cloud</span><span>Bengaluru Central · AQI 68</span></div><button class="flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors"><span class="material-symbols-outlined text-lg">notifications</span></button><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCEoMmAtX-_VF9KdzY7NR9TCtT5WrKpac3LpJ-1DMLnDN6avlhHhTe22oLrBhFp9jS10UA5bzL0HyNcvzTRPtlteIwFVE3jBZcucy7FMRkGLm-zm3EzZyMAVn9DlL-PdIpVZSSZoB6Tcx0e4F-cWbqDYxhk8gJieQccLfRrpH7IB8Ie12mQ1UIQqov775eX39bqpaB23yBlBcTFfnwIPL1NaFwd8g6g8rhiD5xT6HA"/></div></header><main class="relative pt-16 bg-surface w-full px-space-xl"><div class="flex flex-col w-full">
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-stretch pt-space-md pb-space-xl">
+<div class="lg:col-span-5 flex flex-col justify-between gap-space-lg">
+<div class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest">02 / Routine Radar</span>
+<span class="w-1 h-1 rounded-full bg-outline-variant"></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Bengaluru Central</span>
+</div>
+<h2 class="font-headline-lg text-headline-lg text-primary">Time your movement. Lower your footprint.</h2>
+<p class="font-body-md text-body-md text-on-surface-variant">Aira cross-references hyperlocal PM2.5 dispersion with your daily schedule to separate what lowers your personal inhalation from what lowers citywide emissions.</p>
+</div>
+<div class="flex flex-wrap items-center gap-space-sm">
+<button class="inline-flex items-center gap-space-sm px-space-lg py-space-sm rounded-full bg-primary-container text-on-primary font-label-md text-label-md shadow-sm hover:bg-secondary transition-colors" id="btn-apply-routine">
+<span class="material-symbols-outlined text-lg">check_circle</span>
+<span>Apply Suggested Routine</span>
+</button>
+<button class="inline-flex items-center gap-space-sm px-space-lg py-space-sm rounded-full bg-surface-container-high text-on-surface font-label-md text-label-md hover:bg-surface-variant transition-colors" id="btn-toggle-view">
+<span class="material-symbols-outlined text-lg text-secondary">swap_horiz</span>
+<span>Compare Mode</span>
+</button>
+</div>
+</div>
+<div class="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md relative overflow-hidden">
+<div class="flex flex-wrap items-start justify-between gap-space-md">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Outdoor Air Quality · Live &amp; Forecast</span>
+<div class="flex items-baseline gap-space-md">
+<span class="font-stat-display text-stat-display text-primary">168</span>
+<span class="font-label-md text-label-md text-on-surface-variant">AQI</span>
+<span class="inline-flex items-center gap-1.5 px-space-sm py-1 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">
+<span class="w-1.5 h-1.5 rounded-full bg-error animate-pulse"></span>
+              Unhealthy · Morning Peak
+            </span>
+</div>
+</div>
+<div class="bg-tertiary-fixed rounded-xl px-space-md py-space-sm flex flex-col gap-0.5">
+<span class="font-label-sm text-label-sm text-on-tertiary-fixed-variant uppercase tracking-wider">Cleanest Window</span>
+<div class="flex items-baseline gap-space-xs">
+<span class="font-headline-sm text-headline-sm text-on-tertiary-fixed">14:00–16:00</span>
+<span class="font-label-md text-label-md text-on-tertiary-fixed-variant">· 110 AQI</span>
+</div>
+</div>
+</div>
+<div class="w-full pt-space-sm">
+<div class="flex items-center justify-between mb-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Hourly AQI Trajectory (06:00 – 22:00)</span>
+<span class="font-label-sm text-label-sm text-secondary font-medium">Shaded: Optimal Outdoor Window</span>
+</div>
+<div class="w-full h-32 relative">
+<svg class="w-full h-full overflow-visible" preserveaspectratio="none" viewbox="0 0 600 120">
+<defs>
+<lineargradient id="aqiFill" x1="0" x2="0" y1="0" y2="1">
+<stop offset="0%" stop-color="#163d32" stop-opacity="0.16"></stop>
+<stop offset="100%" stop-color="#163d32" stop-opacity="0.0"></stop>
+</lineargradient>
+</defs>
+<rect fill="#b7efd4" fill-opacity="0.45" height="92" rx="8" width="95" x="280" y="8"></rect>
+<line stroke="#dcdad1" stroke-dasharray="4 4" stroke-width="1" x1="0" x2="600" y1="35" y2="35"></line>
+<line stroke="#dcdad1" stroke-dasharray="4 4" stroke-width="1" x1="0" x2="600" y1="70" y2="70"></line>
+<path d="M 0 38 C 45 22, 75 18, 120 26 C 165 34, 210 62, 260 74 C 300 82, 340 84, 375 76 C 420 66, 470 42, 520 34 C 555 28, 580 32, 600 40 L 600 100 L 0 100 Z" fill="url(#aqiFill)"></path>
+<path d="M 0 38 C 45 22, 75 18, 120 26 C 165 34, 210 62, 260 74 C 300 82, 340 84, 375 76 C 420 66, 470 42, 520 34 C 555 28, 580 32, 600 40" fill="none" stroke="#163d32" stroke-linecap="round" stroke-width="2.5"></path>
+<circle cx="90" cy="22" fill="#ba1a1a" r="5"></circle>
+<circle cx="328" cy="82" fill="#346853" r="5"></circle>
+</svg>
+</div>
+<div class="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant pt-space-xs">
+<span>06:00</span>
+<span class="text-error font-semibold">08:00 (168)</span>
+<span>12:00</span>
+<span class="text-secondary font-semibold">15:00 (110)</span>
+<span>18:00</span>
+<span>22:00</span>
+</div>
+</div>
+</div>
+</section>
+<section class="flex flex-col gap-space-md pb-space-xl">
+<div class="flex flex-wrap items-end justify-between gap-space-md">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest">Side-by-Side Comparison</span>
+<h3 class="font-headline-md text-headline-md text-primary">Original Routine vs. Suggested Routine</h3>
+</div>
+<div class="flex items-center gap-space-md">
+<div class="px-space-md py-space-xs rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-md text-label-md">−38% Personal Exposure</div>
+<div class="px-space-md py-space-xs rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-md text-label-md">−64% Emissions</div>
+</div>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+<div class="lg:col-span-6 bg-surface-container rounded-xl p-space-lg flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-on-surface-variant">schedule</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">Original Routine</span>
+</div>
+<span class="font-label-sm text-label-sm text-error bg-error-container px-space-sm py-1 rounded-full">High Exposure · 2.4 kg CO₂e</span>
+</div>
+<div class="flex flex-col gap-space-sm">
+<div class="bg-surface-container-lowest rounded-lg p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-on-surface-variant w-12 shrink-0">07:30</span>
+<div class="flex flex-col min-w-0">
+<span class="font-body-md text-body-md text-on-surface font-medium truncate">Morning Run · Cubbon Park</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant truncate">Heavy breathing during 168 AQI peak</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-error shrink-0">168 AQI</span>
+</div>
+<div class="bg-surface-container-lowest rounded-lg p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-on-surface-variant w-12 shrink-0">09:00</span>
+<div class="flex flex-col min-w-0">
+<span class="font-body-md text-body-md text-on-surface font-medium truncate">Commute · Solo Car</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant truncate">42 min in stop-and-go traffic</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant shrink-0">1.8 kg CO₂e</span>
+</div>
+<div class="bg-surface-container-lowest rounded-lg p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-on-surface-variant w-12 shrink-0">13:00</span>
+<div class="flex flex-col min-w-0">
+<span class="font-body-md text-body-md text-on-surface font-medium truncate">Outdoor Errands · Auto</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant truncate">Open-cabin road dust exposure</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant shrink-0">0.6 kg CO₂e</span>
+</div>
+<div class="bg-surface-container-lowest rounded-lg p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-on-surface-variant w-12 shrink-0">18:30</span>
+<div class="flex flex-col min-w-0">
+<span class="font-body-md text-body-md text-on-surface font-medium truncate">Evening Walk · Main Road</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant truncate">Post-sunset inversion buildup</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-error shrink-0">154 AQI</span>
+</div>
+</div>
+</div>
+<div class="lg:col-span-6 bg-primary-container text-on-primary rounded-xl p-space-lg shadow-md flex flex-col gap-space-md transition-all" id="suggested-card">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-primary-fixed">eco</span>
+<span class="font-headline-sm text-headline-sm text-on-primary">Suggested Routine</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-secondary-fixed bg-secondary-fixed px-space-sm py-1 rounded-full">Low Exposure · 0.85 kg CO₂e</span>
+</div>
+<div class="flex flex-col gap-space-sm">
+<div class="bg-primary text-on-primary rounded-lg p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-primary-fixed w-12 shrink-0">07:30</span>
+<div class="flex flex-col min-w-0">
+<span class="font-body-md text-body-md text-on-primary font-medium truncate">Indoor Mobility &amp; Yoga</span>
+<span class="font-body-sm text-body-sm text-on-primary-container truncate">Purified living room (32 AQI) · Mode switch</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-secondary-fixed shrink-0">32 AQI</span>
+</div>
+<div class="bg-primary text-on-primary rounded-lg p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-primary-fixed w-12 shrink-0">09:00</span>
+<div class="flex flex-col min-w-0">
+<span class="font-body-md text-body-md text-on-primary font-medium truncate">Metro + 6-min Shaded Walk</span>
+<span class="font-body-sm text-body-sm text-on-primary-container truncate">Replaces solo car · Cuts 1.5 kg CO₂e</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-secondary-fixed shrink-0">−82% CO₂e</span>
+</div>
+<div class="bg-primary text-on-primary rounded-lg p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-primary-fixed w-12 shrink-0">15:00</span>
+<div class="flex flex-col min-w-0">
+<span class="font-body-md text-body-md text-on-primary font-medium truncate">Outdoor Run &amp; Errands</span>
+<span class="font-body-sm text-body-sm text-on-primary-container truncate">Shifted to Cleanest Window · Time shift</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-secondary-fixed shrink-0">110 AQI</span>
+</div>
+<div class="bg-primary text-on-primary rounded-lg p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-primary-fixed w-12 shrink-0">19:30</span>
+<div class="flex flex-col min-w-0">
+<span class="font-body-md text-body-md text-on-primary font-medium truncate">Indoor Stretch &amp; Breathwork</span>
+<span class="font-body-sm text-body-sm text-on-primary-container truncate">Avoids evening traffic inversion</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-secondary-fixed shrink-0">34 AQI</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="flex flex-col gap-space-md pb-space-xl">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest">Daily Activity Timeline</span>
+<h3 class="font-headline-md text-headline-md text-primary">Suggested Windows by Activity</h3>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md">
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md">
+<div class="flex items-center justify-between">
+<div class="w-10 h-10 rounded-full bg-secondary-container text-on-secondary-fixed-variant flex items-center justify-center">
+<span class="material-symbols-outlined">directions_walk</span>
+</div>
+<span class="font-label-sm text-label-sm text-secondary bg-secondary-fixed px-space-sm py-1 rounded-full">14:30 – 15:30</span>
+</div>
+<div class="flex flex-col gap-space-xs">
+<span class="font-headline-sm text-headline-sm text-primary">Walking</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Tree-lined residential loop during peak afternoon dispersion (110 AQI).</p>
+</div>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md">
+<div class="flex items-center justify-between">
+<div class="w-10 h-10 rounded-full bg-primary-fixed text-on-primary-fixed-variant flex items-center justify-center">
+<span class="material-symbols-outlined">subway</span>
+</div>
+<span class="font-label-sm text-label-sm text-primary bg-primary-fixed px-space-sm py-1 rounded-full">09:00 &amp; 18:15</span>
+</div>
+<div class="flex flex-col gap-space-xs">
+<span class="font-headline-sm text-headline-sm text-primary">Commuting</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Metro + short walk avoids arterial congestion and cuts 1.5 kg CO₂e.</p>
+</div>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md">
+<div class="flex items-center justify-between">
+<div class="w-10 h-10 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant flex items-center justify-center">
+<span class="material-symbols-outlined">self_improvement</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-tertiary-fixed-variant bg-tertiary-fixed px-space-sm py-1 rounded-full">07:30 · Indoor</span>
+</div>
+<div class="flex flex-col gap-space-xs">
+<span class="font-headline-sm text-headline-sm text-primary">Exercising</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Swap morning outdoor cardio for indoor mobility; run at 15:00 instead.</p>
+</div>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md">
+<div class="flex items-center justify-between">
+<div class="w-10 h-10 rounded-full bg-surface-container-high text-on-surface flex items-center justify-center">
+<span class="material-symbols-outlined">local_mall</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant bg-surface-container px-space-sm py-1 rounded-full">15:30 – 16:00</span>
+</div>
+<div class="flex flex-col gap-space-xs">
+<span class="font-headline-sm text-headline-sm text-primary">Outdoor Chores</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Batch grocery pickup on foot while AQI is at its daily minimum.</p>
+</div>
+</div>
+</div>
+</section>
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg pb-space-xl">
+<div class="lg:col-span-7 flex flex-col gap-space-md">
+<div class="flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest">Low-Emission Alternatives</span>
+<h3 class="font-headline-md text-headline-md text-primary">Practical Swaps for Today</h3>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+<div class="bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm flex flex-col">
+<img class="w-full h-40 object-cover" data-alt="A serene tree-lined urban footpath in morning sunlight leading toward a modern transit station, lush green foliage filtering warm golden light, calm editorial photography style with natural cream and deep forest green tones" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBbYqDdC8MXQz8Y8uIg4EfXAK66XizJs5Z7DtG-u3m_hBoA1XwENcSfeg9Rzxg39pxsTZmm7MSI_CA9q4ODqrCfB1qo04A6_7Gyhtzw1nolnzf3MW6fut3rcvbC-Ngw3CkarZRi_2pSEeERZ89mJSgapOfq98QvZtH2hiQr1osRP7xzRqcemFeT4vnPWP9kiEeD2OiSYpg6MHw0AW-xTM6E8KxX_4pSb4rlsmb5IL0"/>
+<div class="p-space-md flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">Commute Swap</span>
+<h4 class="font-headline-sm text-headline-sm text-primary">Metro + 6-min Shaded Walk</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Replaces solo car or auto in peak traffic. Saves 1.5 kg CO₂e and avoids idling exhaust.</p>
+</div>
+</div>
+<div class="bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm flex flex-col">
+<img class="w-full h-40 object-cover" data-alt="A bright minimalist living room with warm unbleached linen curtains, indoor potted monstera and fiddle leaf fig plants, a quiet modern air purifier in the corner, soft morning sunlight on a yoga mat, calm editorial wellness aesthetic" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCxYNAwt1038GppQ2NmGPyhuvYYR_5r600ENVEwWPjuKcQMtPYnxJHHaZpRo4lb2Sq5M9SLRAWU2BMRDcLZA6X3d43TYj5KQv5Bdm9HYfbqf90-Qyj4oK0evUiDvwG7vnAXHQkXr8iMRaNugVwJBc0YwxG7M7Lpv3R4OLEUewW16-qcbxC4aRvjFyjdovy0A6eAGYsY3LSVM66T7fP2cRUpSzqQ2IEP-f2SN2l2w2A"/>
+<div class="p-space-md flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">Movement Swap</span>
+<h4 class="font-headline-sm text-headline-sm text-primary">Indoor Mobility &amp; Yoga</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Protects airways during the 07:30 smog peak while keeping your morning energy ritual intact.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="lg:col-span-5 bg-surface-container rounded-xl p-space-lg flex flex-col justify-between gap-space-md relative overflow-hidden">
+<div class="absolute left-0 top-0 bottom-0 w-1 bg-secondary"></div>
+<div class="flex flex-col gap-space-md pl-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-secondary">balance</span>
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest">Honest Trade-Offs</span>
+</div>
+<h3 class="font-headline-md text-headline-md text-primary">Emissions vs. Personal Exposure</h3>
+<div class="bg-surface-container-lowest rounded-lg p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="font-label-md text-label-md text-primary">Reducing Emissions</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Choosing the Metro or cycling cuts your tailpipe CO₂e by 64% today, even if ambient AQI during your 6-minute walk is still moderate.</p>
+</div>
+<div class="bg-surface-container-lowest rounded-lg p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs">
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+<span class="font-label-md text-label-md text-secondary">Reducing Personal Exposure</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Shifting your run from 07:30 (168 AQI) to 15:00 (110 AQI) lowers your inhaled PM2.5 by ~35% without changing your transport mode.</p>
+</div>
+</div>
+</div>
+</section>
+</div>
+<script>
+  (function () {
+    const applyBtn = document.getElementById('btn-apply-routine');
+    const suggestedCard = document.getElementById('suggested-card');
+    if (applyBtn && suggestedCard) {
+      applyBtn.addEventListener('click', function () {
+        const span = applyBtn.querySelector('span:last-child');
+        if (span.textContent === 'Apply Suggested Routine') {
+          span.textContent = 'Routine Applied for Today';
+          applyBtn.classList.remove('bg-primary-container');
+          applyBtn.classList.add('bg-secondary');
+          suggestedCard.classList.add('shadow-xl');
+        } else {
+          span.textContent = 'Apply Suggested Routine';
+          applyBtn.classList.remove('bg-secondary');
+          applyBtn.classList.add('bg-primary-container');
+          suggestedCard.classList.remove('shadow-xl');
+        }
+      });
+    }
+  })();
+</script></main></div>
+</body></html>

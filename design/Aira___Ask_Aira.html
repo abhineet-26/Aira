@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "outline-variant": "#c1c8c4", "on-error": "#ffffff", "secondary-fixed": "#b7efd4", "background": "#fbf9f0", "tertiary": "#2e1e00", "on-tertiary-fixed-variant": "#5f4100", "on-surface-variant": "#414845", "tertiary-fixed-dim": "#f2be61", "surface-tint": "#406659", "inverse-on-surface": "#f3f1e8", "secondary-container": "#b7efd4", "on-secondary-fixed-variant": "#19503d", "on-secondary": "#ffffff", "primary-fixed": "#c2ecdb", "surface-container": "#f0eee5", "on-tertiary-fixed": "#271900", "primary-fixed-dim": "#a6cfc0", "on-error-container": "#93000a", "surface-container-high": "#eae8df", "on-tertiary-container": "#c7983f", "primary-container": "#163d32", "primary": "#00271d", "on-primary-container": "#80a899", "inverse-primary": "#a6cfc0", "surface": "#fbf9f0", "secondary": "#346853", "surface-dim": "#dcdad1", "on-background": "#1b1c17", "error": "#ba1a1a", "surface-container-low": "#f6f4eb", "tertiary-container": "#4a3200", "inverse-surface": "#30312b", "secondary-fixed-dim": "#9bd2b9", "on-secondary-fixed": "#002116", "on-primary-fixed": "#002018", "surface-container-lowest": "#ffffff", "error-container": "#ffdad6", "on-surface": "#1b1c17", "on-secondary-container": "#3a6e59", "on-primary-fixed-variant": "#284e42", "surface-variant": "#e4e3da", "on-tertiary": "#ffffff", "tertiary-fixed": "#ffdeaa", "surface-bright": "#fbf9f0", "surface-container-highest": "#e4e3da", "outline": "#717975", "on-primary": "#ffffff" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "gutter-md": "1.5rem", "space-md": "1rem", "space-lg": "1.5rem", "margin-lg": "4rem", "space-xl": "2.5rem", "space-sm": "0.5rem", "gutter": "1rem", "space-xs": "0.25rem", "margin-md": "2.5rem", "margin": "1.25rem" }, "fontFamily": { "body-lg": ["Inter"], "label-md": ["Inter"], "label-sm": ["Inter"], "headline-sm": ["Plus Jakarta Sans"], "body-md": ["Inter"], "stat-display": ["Plus Jakarta Sans"], "display-lg-mobile": ["Plus Jakarta Sans"], "body-sm": ["Inter"], "headline-lg-mobile": ["Plus Jakarta Sans"], "display-lg": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"] }, "fontSize": { "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }], "label-md": ["13px", { "lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "600" }], "label-sm": ["11px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "600" }], "headline-sm": ["20px", { "lineHeight": "28px", "fontWeight": "600" }], "body-md": ["15px", { "lineHeight": "24px", "fontWeight": "400" }], "stat-display": ["44px", { "lineHeight": "48px", "letterSpacing": "-0.03em", "fontWeight": "700" }], "display-lg-mobile": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }], "headline-lg-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.015em", "fontWeight": "600" }], "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.03em", "fontWeight": "700" }], "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }] } } } };</script></head><body class="bg-surface font-body-md text-on-surface antialiased"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-low z-50 flex flex-col justify-between p-space-md shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="flex flex-col gap-space-lg"><div class="flex items-center gap-space-sm px-space-sm pt-space-xs"><img alt="Aira Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrCW3LshfOVK4Q7iuRLbdL40qrf9gws0Yoyu-0H73ZgYMf7coWkFnBR8EnNHqMCzALKDZ-xSf1OkzYUsBf-ch8CostqpEi3Z2jThTtGKVY-frDTm1Ip_xICdqX5xW5fpy2Hiiylwq0CrSWoijpPWPMsbhEZl97Lw6-Ye0J43MawsxVSYble8G9vI2baWTmXwfC6kvkdr8seQEtC-8_iQ4fM1dm_V25knooEy2D1X2Hs"/><div class="flex flex-col"><div class="flex items-center gap-space-xs"><span class="font-headline-sm text-headline-sm text-primary">Aira</span><span class="px-space-xs py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm uppercase tracking-wide">Companion</span></div><span class="font-label-sm text-label-sm text-on-surface-variant">Clean Air Intelligence</span></div></div><nav class="flex flex-col gap-space-xs px-space-xs" data-active-classes="bg-primary-container text-on-primary-container font-headline-sm"><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="today" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-xl">nest_eco_leaf</span><span class="font-body-md text-body-md font-medium">Today</span></div><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="routine-radar" href="#"><span class="material-symbols-outlined text-xl">radar</span><span class="font-body-md text-body-md font-medium">Routine Radar</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="indoor-air-coach" href="#"><span class="material-symbols-outlined text-xl">air</span><span class="font-body-md text-body-md font-medium">Indoor Air Coach</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="impact-receipts" href="#"><span class="material-symbols-outlined text-xl">receipt_long</span><span class="font-body-md text-body-md font-medium">Impact Receipts</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="neighbourhood-circle" href="#"><span class="material-symbols-outlined text-xl">nature_people</span><span class="font-body-md text-body-md font-medium">Neighbourhood Circle</span></a><a aria-current="page" class="flex items-center justify-between px-space-md py-space-sm rounded-xl transition-all bg-primary-container text-on-primary-container font-headline-sm" data-path="ask-aira" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-xl text-secondary">auto_awesome</span><span class="font-body-md text-body-md font-medium">Ask Aira</span></div><span class="px-space-xs py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">GenAI</span></a></nav></div><div class="flex flex-col gap-space-sm pt-space-md"><div class="p-space-sm rounded-xl bg-surface-container border border-surface-variant flex flex-col gap-space-xs"><div class="flex items-center justify-between"><span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Active Node</span><span class="flex items-center gap-1 font-label-sm text-label-sm text-secondary font-medium"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>Online</span></div><div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-lg text-primary">mode_fan</span><span class="font-body-sm text-body-sm text-on-surface font-medium truncate">Living Room Purifier</span></div><span class="font-label-sm text-label-sm text-on-surface-variant pl-6">Eco Active · 32 AQI</span></div><div class="flex flex-col gap-space-xs"><a class="flex items-center justify-between p-space-xs rounded-xl hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="settings-profile" href="#"><div class="flex items-center gap-space-sm"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCEoMmAtX-_VF9KdzY7NR9TCtT5WrKpac3LpJ-1DMLnDN6avlhHhTe22oLrBhFp9jS10UA5bzL0HyNcvzTRPtlteIwFVE3jBZcucy7FMRkGLm-zm3EzZyMAVn9DlL-PdIpVZSSZoB6Tcx0e4F-cWbqDYxhk8gJieQccLfRrpH7IB8Ie12mQ1UIQqov775eX39bqpaB23yBlBcTFfnwIPL1NaFwd8g6g8rhiD5xT6HA"/><div class="flex flex-col text-left"><span class="font-body-sm text-body-sm text-on-surface font-semibold truncate">Ananya Sharma</span><span class="font-label-sm text-label-sm text-on-surface-variant">Profile &amp; Settings</span></div></div><span class="material-symbols-outlined text-on-surface-variant text-lg">tune</span></a><a class="flex items-center justify-between px-space-sm py-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="onboarding-household-setup" href="#"><span class="font-label-sm text-label-sm">Onboarding / Household Setup</span><span class="material-symbols-outlined text-sm">arrow_forward</span></a></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 flex items-center justify-between px-space-xl"><div class="flex items-center gap-space-md"><img alt="Aira Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrCW3LshfOVK4Q7iuRLbdL40qrf9gws0Yoyu-0H73ZgYMf7coWkFnBR8EnNHqMCzALKDZ-xSf1OkzYUsBf-ch8CostqpEi3Z2jThTtGKVY-frDTm1Ip_xICdqX5xW5fpy2Hiiylwq0CrSWoijpPWPMsbhEZl97Lw6-Ye0J43MawsxVSYble8G9vI2baWTmXwfC6kvkdr8seQEtC-8_iQ4fM1dm_V25knooEy2D1X2Hs"/><span class="font-headline-sm text-headline-sm text-primary">Aira Workspace</span></div><div class="flex items-center gap-space-md"><div class="flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md"><span class="material-symbols-outlined text-sm text-secondary">cloud</span><span>Bengaluru Central · AQI 68</span></div><button class="flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors"><span class="material-symbols-outlined text-lg">notifications</span></button><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCEoMmAtX-_VF9KdzY7NR9TCtT5WrKpac3LpJ-1DMLnDN6avlhHhTe22oLrBhFp9jS10UA5bzL0HyNcvzTRPtlteIwFVE3jBZcucy7FMRkGLm-zm3EzZyMAVn9DlL-PdIpVZSSZoB6Tcx0e4F-cWbqDYxhk8gJieQccLfRrpH7IB8Ie12mQ1UIQqov775eX39bqpaB23yBlBcTFfnwIPL1NaFwd8g6g8rhiD5xT6HA"/></div></header><main class="relative pt-16 bg-surface w-full px-space-xl"><div class="flex flex-col w-full">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-space-xl py-space-lg max-w-7xl mx-auto w-full">
+<!-- Main Conversational Canvas (8 cols) -->
+<div class="lg:col-span-8 flex flex-col gap-space-lg">
+<!-- Welcoming Aira Header with Animated Botanical Orb -->
+<section class="relative overflow-hidden rounded-xl bg-surface-container-lowest p-space-lg shadow-sm">
+<div class="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-secondary-container/40 blur-2xl pointer-events-none"></div>
+<div class="relative flex flex-col sm:flex-row sm:items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md">
+<!-- Subtle Animated Botanical Orb -->
+<div class="relative flex items-center justify-center w-14 h-14 rounded-full bg-primary-container text-on-primary shadow-md shrink-0">
+<span class="absolute inset-0 rounded-full bg-secondary/30 animate-ping motion-reduce:animate-none" style="animation-duration: 3s;"></span>
+<span class="material-symbols-outlined text-2xl relative z-10" style="font-variation-settings: 'FILL' 1;">eco</span>
+</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-space-sm flex-wrap">
+<h2 class="font-headline-md text-headline-md text-primary">Ask Aira</h2>
+<span class="px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm uppercase">GenAI Companion</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-space-xs">
+                Calm, science-backed guidance tailored to your home sensors and Bengaluru's live airshed.
+              </p>
+</div>
+</div>
+<div class="flex items-center gap-space-xs px-space-sm py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm shrink-0 self-start sm:self-center">
+<span class="w-2 h-2 rounded-full bg-secondary animate-pulse motion-reduce:animate-none"></span>
+<span>Indiranagar CPCB · 12m ago</span>
+</div>
+</div>
+</section>
+<!-- Chat Conversation Stream -->
+<section class="flex flex-col gap-space-lg" id="chat-stream">
+<!-- User Message -->
+<div class="flex justify-end">
+<div class="max-w-xl rounded-xl rounded-tr-sm bg-primary-container text-on-primary px-space-lg py-space-md shadow-sm">
+<p class="font-body-md text-body-md">
+              We want to take Aarav to the park this afternoon, and I'm about to start cooking dinner. What's the best plan for our air today?
+            </p>
+<span class="block text-right font-label-sm text-label-sm text-on-primary-container mt-space-xs">Ananya · 4:18 PM</span>
+</div>
+</div>
+<!-- Aira Response with Embedded Recommendation Cards -->
+<div class="flex items-start gap-space-md">
+<div class="w-9 h-9 rounded-full bg-secondary-container text-on-secondary-fixed-variant flex items-center justify-center shrink-0 mt-1">
+<span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+</div>
+<div class="flex flex-col gap-space-md flex-1 min-w-0">
+<div class="rounded-xl rounded-tl-sm bg-surface-container-lowest p-space-lg shadow-sm flex flex-col gap-space-md">
+<p class="font-body-md text-body-md text-on-surface">
+                Right now is actually your <strong class="font-semibold text-primary">clearest outdoor window</strong> before evening traffic peaks. Outdoor PM2.5 in Indiranagar has dipped to <strong class="font-semibold text-secondary">21 µg/m³ (AQI 68 · Moderate)</strong>, aided by a light 14 km/h easterly breeze.
+              </p>
+<p class="font-body-md text-body-md text-on-surface">
+                For dinner prep, I recommend sealing the balcony doors by 6:00 PM and pre-boosting your kitchen-adjacent purifier so cooking aerosols don't linger into bedtime.
+              </p>
+<!-- Embedded Context-Aware Cards Grid -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-space-md pt-space-xs">
+<!-- Inline Outdoor Window Card -->
+<div class="rounded-xl bg-surface-container-low p-space-md flex flex-col justify-between gap-space-sm">
+<div class="flex items-center justify-between gap-space-xs">
+<span class="font-label-sm text-label-sm uppercase text-secondary flex items-center gap-1">
+<span class="material-symbols-outlined text-base">wb_sunny</span>
+                      Outdoor Window
+                    </span>
+<span class="px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">Optimal Now</span>
+</div>
+<div>
+<div class="font-headline-sm text-headline-sm text-primary">4:15 PM – 5:45 PM</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-space-xs">
+                      Best 90-minute window for Aarav's park play before evening rush-hour particulate buildup.
+                    </p>
+</div>
+<div class="flex items-center justify-between pt-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Peak Wind: 14 km/h E</span>
+<button class="px-space-md py-1.5 rounded-full bg-primary-container text-on-primary font-label-md text-label-md hover:bg-secondary transition-colors" onclick="triggerQuickAction(this, 'Park reminder set for 5:30 PM')" type="button">
+                      Set 5:30 PM Alert
+                    </button>
+</div>
+</div>
+<!-- Inline Indoor Action Card -->
+<div class="rounded-xl bg-surface-container-low p-space-md flex flex-col justify-between gap-space-sm">
+<div class="flex items-center justify-between gap-space-xs">
+<span class="font-label-sm text-label-sm uppercase text-primary flex items-center gap-1">
+<span class="material-symbols-outlined text-base">mode_fan</span>
+                      Indoor Action
+                    </span>
+<span class="px-space-sm py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-sm text-label-sm">Pre-Cook Prep</span>
+</div>
+<div>
+<div class="font-headline-sm text-headline-sm text-primary">Living Room Purifier</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-space-xs">
+                      Switch from Eco (32 AQI) to Medium-High for 30 mins while cooking to capture fine oil aerosols.
+                    </p>
+</div>
+<div class="flex items-center justify-between pt-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Est. Energy: 18W</span>
+<button class="px-space-md py-1.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-md text-label-md hover:bg-primary-container hover:text-on-primary transition-colors" onclick="triggerQuickAction(this, 'Purifier boosted to Medium-High')" type="button">
+                      Boost Purifier
+                    </button>
+</div>
+</div>
+</div>
+<!-- Source & Timestamp Footer -->
+<div class="flex flex-wrap items-center justify-between gap-space-sm pt-space-sm text-on-surface-variant font-label-sm text-label-sm">
+<span class="flex items-center gap-1">
+<span class="material-symbols-outlined text-sm text-secondary">verified</span>
+                  Based on Indiranagar CPCB Station &amp; Living Room Node · Updated 12 mins ago
+                </span>
+<div class="flex items-center gap-space-sm">
+<button aria-label="Helpful" class="hover:text-primary transition-colors flex items-center gap-1" type="button">
+<span class="material-symbols-outlined text-base">thumb_up</span>
+</button>
+<button aria-label="Copy response" class="hover:text-primary transition-colors flex items-center gap-1" type="button">
+<span class="material-symbols-outlined text-base">content_copy</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Suggested Question Chips & Bottom Input Bar -->
+<section class="flex flex-col gap-space-md pt-space-sm">
+<!-- Suggested Question Chips -->
+<div class="flex flex-wrap gap-space-sm" id="suggested-chips">
+<button class="px-space-md py-space-sm rounded-full bg-surface-container hover:bg-secondary-container text-on-surface hover:text-on-secondary-fixed-variant font-label-md text-label-md transition-colors flex items-center gap-1.5 shadow-sm" onclick="askSuggested('Is it a good time to go outside?')" type="button">
+<span class="material-symbols-outlined text-base text-secondary">park</span>
+            Is it a good time to go outside?
+          </button>
+<button class="px-space-md py-space-sm rounded-full bg-surface-container hover:bg-secondary-container text-on-surface hover:text-on-secondary-fixed-variant font-label-md text-label-md transition-colors flex items-center gap-1.5 shadow-sm" onclick="askSuggested('How can I improve my indoor air?')" type="button">
+<span class="material-symbols-outlined text-base text-secondary">air</span>
+            How can I improve my indoor air?
+          </button>
+<button class="px-space-md py-space-sm rounded-full bg-surface-container hover:bg-secondary-container text-on-surface hover:text-on-secondary-fixed-variant font-label-md text-label-md transition-colors flex items-center gap-1.5 shadow-sm" onclick="askSuggested('Suggest a cleaner commute.')" type="button">
+<span class="material-symbols-outlined text-base text-secondary">directions_bike</span>
+            Suggest a cleaner commute.
+          </button>
+<button class="px-space-md py-space-sm rounded-full bg-surface-container hover:bg-secondary-container text-on-surface hover:text-on-secondary-fixed-variant font-label-md text-label-md transition-colors flex items-center gap-1.5 shadow-sm" onclick="askSuggested('What should my family prioritize today?')" type="button">
+<span class="material-symbols-outlined text-base text-secondary">family_restroom</span>
+            What should my family prioritize today?
+          </button>
+</div>
+<!-- Clean Bottom Input Bar with Voice & Send Controls -->
+<form class="flex items-center gap-space-sm bg-surface-container-lowest rounded-full p-space-sm pl-space-lg shadow-md" id="aira-chat-form">
+<span class="material-symbols-outlined text-secondary text-xl shrink-0">auto_awesome</span>
+<input autocomplete="off" class="flex-1 bg-transparent text-on-surface placeholder:text-on-surface-variant font-body-md text-body-md focus:outline-none min-w-0" id="aira-input" placeholder="Ask Aira about outdoor windows, indoor rooms, or family routines..." type="text"/>
+<button aria-label="Voice input" class="w-10 h-10 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant flex items-center justify-center transition-colors shrink-0" id="voice-btn" onclick="toggleVoicePrompt()" type="button">
+<span class="material-symbols-outlined text-xl">mic</span>
+</button>
+<button class="px-space-lg h-10 rounded-full bg-primary-container hover:bg-secondary text-on-primary font-label-md text-label-md flex items-center gap-space-xs transition-colors shrink-0" type="submit">
+<span>Send</span>
+<span class="material-symbols-outlined text-base">arrow_upward</span>
+</button>
+</form>
+</section>
+</div>
+<!-- Right Context & Trust Sidebar (4 cols) -->
+<aside class="lg:col-span-4 flex flex-col gap-space-lg">
+<!-- Live Atmospheric Context Card -->
+<div class="rounded-xl bg-surface-container-low p-space-lg shadow-sm flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm uppercase text-on-surface-variant">Live Context</span>
+<span class="font-label-sm text-label-sm text-secondary flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+            Synced
+          </span>
+</div>
+<div class="grid grid-cols-2 gap-space-sm">
+<div class="rounded-xl bg-surface-container-lowest p-space-md">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Indoor · Living</span>
+<div class="font-stat-display text-stat-display text-primary mt-space-xs">32</div>
+<span class="font-label-sm text-label-sm text-secondary">Pure · PM2.5 8µg</span>
+</div>
+<div class="rounded-xl bg-surface-container-lowest p-space-md">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Outdoor · CPCB</span>
+<div class="font-stat-display text-stat-display text-on-tertiary-fixed-variant mt-space-xs">68</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Moderate · 21µg</span>
+</div>
+</div>
+<!-- Mini 6-hour trajectory SVG -->
+<div class="rounded-xl bg-surface-container-lowest p-space-md flex flex-col gap-space-xs">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-primary">Evening Trajectory</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">4 PM – 10 PM</span>
+</div>
+<svg aria-hidden="true" class="w-full h-16 text-primary overflow-visible" viewbox="0 0 240 64">
+<line stroke="currentColor" stroke-opacity="0.1" stroke-width="1" x1="0" x2="240" y1="48" y2="48"></line>
+<path d="M 0 46 Q 40 44, 80 40 T 160 22 T 240 28" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5"></path>
+<circle cx="80" cy="40" fill="currentColor" r="4"></circle>
+</svg>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Outdoor particulate levels expected to rise after 6:00 PM.
+          </p>
+</div>
+</div>
+<!-- Visual Sanctuary Card -->
+<div class="rounded-xl bg-surface-container-lowest overflow-hidden shadow-sm flex flex-col">
+<img class="w-full h-44 object-cover" data-alt="Sunlit indoor living room corner with lush Monstera and fiddle-leaf fig plants beside a minimalist white air purifier, warm morning light filtering through sheer linen curtains, calm organic editorial photography in forest green and warm ivory tones." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAy9LWhAi2Iz5UAeiGK9vrG6vMNjVyuqBE466uU-phmwqde0mvLFgup6IAD0oLIMp9OEPTYDVMQXsQfIFbCbONv5aRpdTQ1MwM5xaJe_uK7JihC7k29yBq53hcHfPMqTtvmkQX-d5SCMNcm5PgFgdc7KB4hNitIFb1mgsCAZUSLpeaq00CtJP9__6mqyQvCxi4LbMkK8zNcH50Jqj-w27aA1mfvZDc4ERblL1TCL7o"/>
+<div class="p-space-lg flex flex-col gap-space-xs">
+<span class="font-label-sm text-label-sm uppercase text-secondary">Today's Priority</span>
+<h3 class="font-headline-sm text-headline-sm text-primary">Protect Evening Sleep</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Keep bedroom windows latched after 6:00 PM so Aarav's nursery stays under 25 AQI overnight.
+          </p>
+</div>
+</div>
+</aside>
+</div>
+<script>
+    const chatStream = document.getElementById('chat-stream');
+    const chatForm = document.getElementById('aira-chat-form');
+    const chatInput = document.getElementById('aira-input');
+    const voiceBtn = document.getElementById('voice-btn');
+
+    const cannedResponses = {
+      'Is it a good time to go outside?': {
+        text: 'Yes—right now until 5:45 PM is your best outdoor window. Indiranagar AQI is 68 (Moderate) with a steady 14 km/h breeze dispersing street-level exhaust.',
+        cardTitle: 'Outdoor Window: 4:15 – 5:45 PM',
+        cardDesc: 'Great for a brisk walk or park time. Plan to head indoors before 6:00 PM traffic.',
+        source: 'Based on Indiranagar CPCB Station · Updated 12 mins ago'
+      },
+      'How can I improve my indoor air?': {
+        text: 'Your living room is already at a Pure 32 AQI. To keep it that way during dinner prep, run your kitchen exhaust fan and boost the Living Room Purifier to Medium-High for 30 minutes.',
+        cardTitle: 'Indoor Action: Pre-Cook Boost',
+        cardDesc: 'Prevents fine cooking aerosols from drifting into the bedrooms.',
+        source: 'Based on Living Room Node · Updated 2 mins ago'
+      },
+      'Suggest a cleaner commute.': {
+        text: 'If you are heading toward MG Road between 5:30 PM and 7:00 PM, taking the Metro from Indiranagar avoids 42% higher roadside PM2.5 exposure compared to 100 Feet Road.',
+        cardTitle: 'Cleaner Route: Namma Metro Purple Line',
+        cardDesc: 'Saves ~18 mins and reduces particulate inhalation during peak hour.',
+        source: 'Based on Bengaluru Corridor Airshed · Updated 15 mins ago'
+      },
+      'What should my family prioritize today?': {
+        text: '1) Enjoy outdoor park time before 5:45 PM. 2) Seal balcony doors by 6:00 PM. 3) Keep Aarav\'s nursery purifier on Night-Quiet mode after 8:00 PM.',
+        cardTitle: 'Family Priority: Evening Seal',
+        cardDesc: 'Locks in today\'s clean indoor baseline before nightfall.',
+        source: 'Based on Household Routine & CPCB Data · Updated 12 mins ago'
+      }
+    };
+
+    function appendMessage(question) {
+      const userHtml = `
+        <div class="flex justify-end">
+          <div class="max-w-xl rounded-xl rounded-tr-sm bg-primary-container text-on-primary px-space-lg py-space-md shadow-sm">
+            <p class="font-body-md text-body-md">${escapeHtml(question)}</p>
+            <span class="block text-right font-label-sm text-label-sm text-on-primary-container mt-space-xs">Ananya · Just now</span>
+          </div>
+        </div>
+      `;
+      chatStream.insertAdjacentHTML('beforeend', userHtml);
+
+      const reply = cannedResponses[question] || {
+        text: 'I\'m checking your live Living Room Node (32 AQI) and Indiranagar CPCB Station (68 AQI). Your indoor air is well-protected right now—keep windows closed after 6:00 PM to maintain this baseline.',
+        cardTitle: 'Live Status: Protected',
+        cardDesc: 'Indoor air is 53% cleaner than outdoor ambient levels.',
+        source: 'Based on Indiranagar CPCB Station · Updated just now'
+      };
+
+      const airaHtml = `
+        <div class="flex items-start gap-space-md">
+          <div class="w-9 h-9 rounded-full bg-secondary-container text-on-secondary-fixed-variant flex items-center justify-center shrink-0 mt-1">
+            <span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+          </div>
+          <div class="flex flex-col gap-space-md flex-1 min-w-0">
+            <div class="rounded-xl rounded-tl-sm bg-surface-container-lowest p-space-lg shadow-sm flex flex-col gap-space-md">
+              <p class="font-body-md text-body-md text-on-surface">${reply.text}</p>
+              <div class="rounded-xl bg-surface-container-low p-space-md flex flex-col gap-space-xs">
+                <span class="font-label-sm text-label-sm uppercase text-secondary">${reply.cardTitle}</span>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">${reply.cardDesc}</p>
+              </div>
+              <div class="flex items-center gap-1 text-on-surface-variant font-label-sm text-label-sm">
+                <span class="material-symbols-outlined text-sm text-secondary">verified</span>
+                <span>${reply.source}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      chatStream.insertAdjacentHTML('beforeend', airaHtml);
+      chatStream.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function askSuggested(text) {
+      appendMessage(text);
+    }
+
+    function triggerQuickAction(btn, label) {
+      btn.textContent = label;
+      btn.disabled = true;
+      btn.classList.add('opacity-80');
+    }
+
+    function toggleVoicePrompt() {
+      voiceBtn.classList.toggle('bg-secondary-container');
+      voiceBtn.classList.toggle('text-on-secondary-fixed-variant');
+      chatInput.placeholder = voiceBtn.classList.contains('bg-secondary-container')
+        ? 'Listening... speak your question'
+        : 'Ask Aira about outdoor windows, indoor rooms, or family routines...';
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = chatInput.value.trim();
+      if (!val) return;
+      appendMessage(val);
+      chatInput.value = '';
+    });
+  </script>
+</div></main></div>
+</body></html>

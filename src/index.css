@@ -1,0 +1,225 @@
+@import "tailwindcss";
+
+@theme {
+  /* Color Palette from Stitch Design Tokens */
+  --color-outline-variant: #c1c8c4;
+  --color-on-error: #ffffff;
+  --color-secondary-fixed: #b7efd4;
+  --color-background: #fbf9f0;
+  --color-tertiary: #2e1e00;
+  --color-on-tertiary-fixed-variant: #5f4100;
+  --color-on-surface-variant: #414845;
+  --color-tertiary-fixed-dim: #f2be61;
+  --color-surface-tint: #406659;
+  --color-inverse-on-surface: #f3f1e8;
+  --color-secondary-container: #b7efd4;
+  --color-on-secondary-fixed-variant: #19503d;
+  --color-on-secondary: #ffffff;
+  --color-primary-fixed: #c2ecdb;
+  --color-surface-container: #f0eee5;
+  --color-on-tertiary-fixed: #271900;
+  --color-primary-fixed-dim: #a6cfc0;
+  --color-on-error-container: #93000a;
+  --color-surface-container-high: #eae8df;
+  --color-on-tertiary-container: #c7983f;
+  --color-primary-container: #163d32;
+  --color-primary: #00271d;
+  --color-on-primary-container: #80a899;
+  --color-inverse-primary: #a6cfc0;
+  --color-surface: #fbf9f0;
+  --color-secondary: #346853;
+  --color-surface-dim: #dcdad1;
+  --color-on-background: #1b1c17;
+  --color-error: #ba1a1a;
+  --color-surface-container-low: #f6f4eb;
+  --color-tertiary-container: #4a3200;
+  --color-inverse-surface: #30312b;
+  --color-secondary-fixed-dim: #9bd2b9;
+  --color-on-secondary-fixed: #002116;
+  --color-on-primary-fixed: #002018;
+  --color-surface-container-lowest: #ffffff;
+  --color-error-container: #ffdad6;
+  --color-on-surface: #1b1c17;
+  --color-on-secondary-container: #3a6e59;
+  --color-on-primary-fixed-variant: #284e42;
+  --color-surface-variant: #e4e3da;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-fixed: #ffdeaa;
+  --color-surface-bright: #fbf9f0;
+  --color-surface-container-highest: #e4e3da;
+  --color-outline: #717975;
+  --color-on-primary: #ffffff;
+
+  /* Spacing Scale */
+  --spacing-space-xs: 0.25rem;
+  --spacing-space-sm: 0.5rem;
+  --spacing-space-md: 1rem;
+  --spacing-space-lg: 1.5rem;
+  --spacing-space-xl: 2.5rem;
+  --spacing-gutter: 1rem;
+  --spacing-gutter-md: 1.5rem;
+  --spacing-margin: 1.25rem;
+  --spacing-margin-md: 2.5rem;
+  --spacing-margin-lg: 4rem;
+
+  /* Typography Families */
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+    font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+    overscroll-behavior: none;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  }
+}
+
+/* Stitch Typographic Helpers */
+.font-headline-sm {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.font-headline-md {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 24px;
+  line-height: 32px;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+.font-headline-lg {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 32px;
+  line-height: 40px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+.font-headline-lg-mobile {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 26px;
+  line-height: 34px;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+.font-stat-display {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 44px;
+  line-height: 48px;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.font-display-lg-mobile {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 36px;
+  line-height: 44px;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.font-body-lg {
+  font-family: "Inter", sans-serif;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 400;
+}
+.font-body-md {
+  font-family: "Inter", sans-serif;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 400;
+}
+.font-body-sm {
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+}
+.font-label-md {
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.02em;
+  font-weight: 600;
+}
+.font-label-sm {
+  font-family: "Inter", sans-serif;
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle Botanical Animations */
+@keyframes floatingLeaf {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(4deg);
+  }
+}
+
+@keyframes gentleBreeze {
+  0%,
+  100% {
+    transform: translateX(0px);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translateX(6px);
+    opacity: 0.35;
+  }
+}
+
+.animate-floating-leaf {
+  animation: floatingLeaf 6s ease-in-out infinite;
+}
+
+.animate-gentle-breeze {
+  animation: gentleBreeze 7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-floating-leaf,
+  .animate-gentle-breeze,
+  .animate-pulse,
+  .animate-ping,
+  .animate-bounce {
+    animation: none !important;
+  }
+}
