@@ -47,3 +47,6 @@ def configure_logging(level: str = "INFO") -> None:
         uv_logger = logging.getLogger(uvicorn_logger_name)
         uv_logger.handlers.clear()
         uv_logger.propagate = True
+
+    # Prevent HTTP client from logging full URLs containing query-parameter API keys
+    logging.getLogger("httpx2").setLevel(logging.WARNING)

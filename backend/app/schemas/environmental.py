@@ -39,6 +39,8 @@ class PollutantMeasurement(BaseModel):
     min_value: float | None = None
     max_value: float | None = None
     observed_at: datetime | None = None
+    age_minutes: float | None = None
+    is_stale: bool | None = None
     classification: DataClassification
 
 
@@ -68,6 +70,7 @@ class StationObservationBundle(BaseModel):
     distance_km: float | None = None
     pollutants: dict[str, PollutantMeasurement] = Field(default_factory=dict)
     missing_pollutants: list[str] = Field(default_factory=list)
+    stale_pollutants: list[str] = Field(default_factory=list)
     freshness: FreshnessMetadata
     status_reason: str | None = None
 

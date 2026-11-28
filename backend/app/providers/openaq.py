@@ -7,8 +7,10 @@ from app.providers.base import ProviderMalformedResponseError
 from app.providers.helpers import (
     CORE_POLLUTANTS,
     compute_freshness,
+    evaluate_station_freshness,
     haversine_km,
     normalize_pollutant_key,
+    normalize_unit,
     parse_iso_utc,
     safe_float,
 )
@@ -99,51 +101,75 @@ class OpenAqV3Provider:
                 f"No OpenAQ monitoring station found within {self._search_radius_m // 1000} km.",
             )
 
-        best_loc, distance_km = self._pick_nearest_location(results, coords)
-        if best_loc is None:
+        candidates = self._rank_locations(results, coords)
+        if not candidates:
             return self._unavailable(retrieved_at, "OpenAQ returned no valid station metadata.")
 
-        loc_id = best_loc.get("id")
-        if loc_id is None:
-            raise ProviderMalformedResponseError(self.source_name, "OpenAQ station missing id")
-
-        latest_payload = await fetch_json(
-            self._client,
-            self.source_name,
-            f"{OPENAQ_BASE_URL}/locations/{loc_id}/latest",
-            headers=headers,
-            timeout_seconds=self._timeout_seconds,
-        )
-        latest_results = latest_payload.get("results")
-        if not isinstance(latest_results, list):
-            raise ProviderMalformedResponseError(
-                self.source_name, "OpenAQ /latest response missing 'results' list"
+        first_usable_stale: StationObservationBundle | None = None
+        checked = 0
+        for station, distance_km in candidates[:5]:
+            loc_id = station.get("id")
+            if loc_id is None:
+                continue
+            checked += 1
+            latest_payload = await fetch_json(
+                self._client,
+                self.source_name,
+                f"{OPENAQ_BASE_URL}/locations/{loc_id}/latest",
+                headers=headers,
+                timeout_seconds=self._timeout_seconds,
             )
+            latest_results = latest_payload.get("results")
+            if not isinstance(latest_results, list):
+                raise ProviderMalformedResponseError(
+                    self.source_name, "OpenAQ /latest response missing 'results' list"
+                )
 
-        return self._normalize_station(best_loc, latest_results, distance_km, retrieved_at)
+            bundle = self._normalize_station(station, latest_results, distance_km, retrieved_at)
+            if bundle.status == "available":
+                return bundle
+            if bundle.status == "stale" and first_usable_stale is None:
+                first_usable_stale = bundle
+
+        if first_usable_stale is not None:
+            return first_usable_stale
+
+        return self._unavailable(
+            retrieved_at,
+            f"Checked {checked} nearby OpenAQ station(s); none had usable pollutant coverage.",
+        )
 
     @staticmethod
-    def _pick_nearest_location(
+    def _rank_locations(
         results: list[Any], target: Coordinates
-    ) -> tuple[dict[str, Any] | None, float | None]:
-        candidates: list[tuple[float, dict[str, Any]]] = []
+    ) -> list[tuple[dict[str, Any], float | None]]:
+        candidates: list[tuple[int, float, dict[str, Any], float | None]] = []
         for entry in results:
-            if not isinstance(entry, dict):
+            if not isinstance(entry, dict) or entry.get("id") is None:
                 continue
+            sensors = entry.get("sensors")
+            has_core_sensor = any(
+                isinstance(s, dict)
+                and normalize_pollutant_key(
+                    str((s.get("parameter") or {}).get("name") or s.get("name") or "")
+                )
+                in CORE_POLLUTANTS
+                for s in (sensors or [])
+            )
             c = entry.get("coordinates") or {}
             lat = safe_float(c.get("latitude"))
             lon = safe_float(c.get("longitude"))
             dist = (
                 haversine_km(target.latitude, target.longitude, lat, lon)
                 if lat is not None and lon is not None
-                else 9999.0
+                else None
             )
-            candidates.append((dist, entry))
+            candidates.append(
+                (0 if has_core_sensor else 1, dist if dist is not None else 9999.0, entry, dist)
+            )
 
-        if not candidates:
-            return None, None
-        dist, best = min(candidates, key=lambda pair: pair[0])
-        return best, (None if dist == 9999.0 else dist)
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        return [(entry, dist) for _, _, entry, dist in candidates]
 
     def _normalize_station(
         self,
@@ -158,12 +184,11 @@ class OpenAqV3Provider:
                 continue
             param = sensor.get("parameter") or {}
             raw_name = str(param.get("name") or sensor.get("name") or "").strip()
-            unit = str(param.get("units") or "µg/m³").strip()
+            unit = normalize_unit(param.get("units"))
             if raw_name:
                 sensor_meta[int(sensor["id"])] = (raw_name, unit)
 
         pollutants: dict[str, PollutantMeasurement] = {}
-        latest_observed_at: datetime | None = None
 
         for item in latest_rows:
             if not isinstance(item, dict):
@@ -175,8 +200,6 @@ class OpenAqV3Provider:
             norm_key = normalize_pollutant_key(raw_param)
             dt_block = item.get("datetime") or {}
             obs_dt = parse_iso_utc(dt_block.get("utc")) if isinstance(dt_block, dict) else None
-            if obs_dt and (latest_observed_at is None or obs_dt > latest_observed_at):
-                latest_observed_at = obs_dt
 
             val = safe_float(item.get("value"))
             pollutants[norm_key] = PollutantMeasurement(
@@ -191,8 +214,8 @@ class OpenAqV3Provider:
         missing = [
             p for p in CORE_POLLUTANTS if p not in pollutants or pollutants[p].value is None
         ]
-        freshness = compute_freshness(
-            observed_at=latest_observed_at,
+        freshness, stale_pollutants = evaluate_station_freshness(
+            pollutants=pollutants,
             retrieved_at=retrieved_at,
             stale_threshold_minutes=self._stale_threshold_minutes,
         )
@@ -233,6 +256,7 @@ class OpenAqV3Provider:
                 distance_km=distance_km,
                 pollutants=pollutants,
                 missing_pollutants=missing,
+                stale_pollutants=stale_pollutants,
                 freshness=freshness,
                 status_reason="OpenAQ station returned no valid pollutant values.",
             )
@@ -250,9 +274,10 @@ class OpenAqV3Provider:
             distance_km=distance_km,
             pollutants=pollutants,
             missing_pollutants=missing,
+            stale_pollutants=stale_pollutants,
             freshness=freshness,
             status_reason=(
-                f"Observation is {freshness.age_minutes} mins old (stale threshold: {self._stale_threshold_minutes} mins)."
+                f"Stale measurements ({', '.join(stale_pollutants)}); oldest reading is {freshness.age_minutes} mins old (threshold: {self._stale_threshold_minutes} mins)."
                 if freshness.is_stale
                 else None
             ),

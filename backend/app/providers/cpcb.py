@@ -8,8 +8,10 @@ from app.providers.base import ProviderMalformedResponseError
 from app.providers.helpers import (
     CORE_POLLUTANTS,
     compute_freshness,
+    evaluate_station_freshness,
     haversine_km,
     normalize_pollutant_key,
+    normalize_unit,
     parse_cpcb_timestamp,
     safe_float,
 )
@@ -132,7 +134,6 @@ class CpcbDataGovProvider:
         station_name, city, state = selected_key
 
         pollutants: dict[str, PollutantMeasurement] = {}
-        latest_observed_at: datetime | None = None
         station_coords: Coordinates | None = None
 
         for row in selected_rows:
@@ -141,8 +142,6 @@ class CpcbDataGovProvider:
                 continue
             norm_key = normalize_pollutant_key(raw_param)
             obs_dt = parse_cpcb_timestamp(row.get("last_update"))
-            if obs_dt and (latest_observed_at is None or obs_dt > latest_observed_at):
-                latest_observed_at = obs_dt
 
             if station_coords is None:
                 lat = safe_float(row.get("latitude"))
@@ -150,8 +149,7 @@ class CpcbDataGovProvider:
                 if lat is not None and lon is not None:
                     station_coords = Coordinates(latitude=lat, longitude=lon)
 
-            unit_raw = str(row.get("pollutant_unit") or "").strip()
-            unit = unit_raw if unit_raw and unit_raw.upper() != "NA" else "µg/m³"
+            unit = normalize_unit(row.get("pollutant_unit"))
             avg_val = safe_float(row.get("pollutant_avg"))
 
             pollutants[norm_key] = PollutantMeasurement(
@@ -168,8 +166,8 @@ class CpcbDataGovProvider:
         missing = [
             p for p in CORE_POLLUTANTS if p not in pollutants or pollutants[p].value is None
         ]
-        freshness = compute_freshness(
-            observed_at=latest_observed_at,
+        freshness, stale_pollutants = evaluate_station_freshness(
+            pollutants=pollutants,
             retrieved_at=retrieved_at,
             stale_threshold_minutes=self._stale_threshold_minutes,
         )
@@ -186,6 +184,7 @@ class CpcbDataGovProvider:
                 coordinates=station_coords,
                 pollutants=pollutants,
                 missing_pollutants=missing,
+                stale_pollutants=stale_pollutants,
                 freshness=freshness,
                 status_reason="Station reported only missing/NA pollutant values.",
             )
@@ -214,9 +213,10 @@ class CpcbDataGovProvider:
             distance_km=distance_km,
             pollutants=pollutants,
             missing_pollutants=missing,
+            stale_pollutants=stale_pollutants,
             freshness=freshness,
             status_reason=(
-                f"Observation is {freshness.age_minutes} mins old (stale threshold: {self._stale_threshold_minutes} mins)."
+                f"Stale measurements ({', '.join(stale_pollutants)}); oldest reading is {freshness.age_minutes} mins old (threshold: {self._stale_threshold_minutes} mins)."
                 if freshness.is_stale
                 else None
             ),

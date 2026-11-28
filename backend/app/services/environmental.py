@@ -232,8 +232,13 @@ class EnvironmentalDataService:
                 f"Ground-station observations unavailable ({ground_obs.status_reason or 'upstream failure'}). Forecast values must not be treated as measured CPCB AQI."
             )
         elif ground_obs.status == "stale":
+            stale_detail = (
+                f" ({', '.join(ground_obs.stale_pollutants)})"
+                if ground_obs.stale_pollutants
+                else ""
+            )
             warnings.append(
-                f"Ground-station observations from {ground_obs.source} are stale ({ground_obs.freshness.age_minutes} mins old)."
+                f"Ground-station observations from {ground_obs.source} contain stale measurements{stale_detail} (oldest reading {ground_obs.freshness.age_minutes} mins old)."
             )
 
         if ground_obs.classification == "measured" and ground_obs.missing_pollutants:

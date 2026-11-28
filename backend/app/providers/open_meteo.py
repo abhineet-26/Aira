@@ -8,6 +8,7 @@ from app.providers.base import ProviderMalformedResponseError
 from app.providers.helpers import (
     compute_freshness,
     normalize_pollutant_key,
+    normalize_unit,
     parse_iso_utc,
     safe_float,
 )
@@ -54,16 +55,16 @@ WEATHER_VARIABLES = (
 
 
 def _build_query_candidates(query: str) -> list[str]:
-    """Generate search terms so 'Locality, City' still resolves via City if needed."""
+    """Generate ordered search candidates: full query, primary city/locality, then secondary region."""
     cleaned = query.strip()
     if not cleaned:
         return []
     candidates = [cleaned]
     if "," in cleaned:
         parts = [part.strip() for part in cleaned.split(",") if part.strip()]
-        if len(parts) >= 2:
-            candidates.append(parts[1])
-            candidates.append(parts[0])
+        for part in parts:
+            candidates.append(part)
+
     seen: set[str] = set()
     deduped: list[str] = []
     for candidate in candidates:
@@ -72,6 +73,30 @@ def _build_query_candidates(query: str) -> list[str]:
             seen.add(lowered)
             deduped.append(candidate)
     return deduped
+
+
+def _pick_geocoding_result(results: list[Any], raw_query: str) -> dict[str, Any]:
+    """Prefer a geocoding result matching secondary comma tokens (city/state/country)."""
+    tokens = [part.strip().lower() for part in raw_query.split(",")[1:] if part.strip()]
+    best_entry: dict[str, Any] | None = None
+    best_score = -1
+
+    for entry in results:
+        if not isinstance(entry, dict):
+            raise ProviderMalformedResponseError(
+                "open_meteo_geocoding", "Invalid geocoding result entry"
+            )
+        haystack = " ".join(
+            str(entry.get(field) or "").lower()
+            for field in ("name", "admin1", "admin2", "admin3", "country")
+        )
+        score = sum(1 for tok in tokens if tok in haystack)
+        if score > best_score:
+            best_score = score
+            best_entry = entry
+
+    assert best_entry is not None
+    return best_entry
 
 
 class OpenMeteoGeocodingProvider:
@@ -100,11 +125,7 @@ class OpenMeteoGeocodingProvider:
             if not isinstance(results, list) or not results:
                 continue
 
-            best = results[0]
-            if not isinstance(best, dict):
-                raise ProviderMalformedResponseError(
-                    self.source_name, "Invalid geocoding result entry"
-                )
+            best = _pick_geocoding_result(results, query)
             lat = safe_float(best.get("latitude"))
             lon = safe_float(best.get("longitude"))
             if lat is None or lon is None:
@@ -248,7 +269,7 @@ class OpenMeteoForecastProvider:
                     pollutant=key,
                     raw_parameter=var,
                     value=val,
-                    unit=str(aq_hourly_units.get(var) or "µg/m³"),
+                    unit=normalize_unit(aq_hourly_units.get(var)),
                     observed_at=ts,
                     classification="forecast",
                 )
@@ -312,7 +333,7 @@ def _extract_pollutants(
             pollutant=key,
             raw_parameter=var,
             value=safe_float(source_obj.get(var)),
-            unit=str(units_obj.get(var) or "µg/m³"),
+            unit=normalize_unit(units_obj.get(var)),
             observed_at=observed_at,
             classification="forecast",
         )

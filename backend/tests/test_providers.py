@@ -28,7 +28,7 @@ def test_open_meteo_geocoding_locality_fallback() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         q = request.url.params.get("name", "")
         seen_queries.append(q)
-        if q == "Indiranagar, Bengaluru":
+        if q in {"Indiranagar, Bengaluru", "Indiranagar"}:
             return httpx2.Response(200, json={"generationtime_ms": 0.4})
         return httpx2.Response(
             200,
@@ -54,12 +54,89 @@ def test_open_meteo_geocoding_locality_fallback() -> None:
             return await provider.geocode("Indiranagar, Bengaluru")
 
     loc = asyncio.run(run())
-    assert seen_queries == ["Indiranagar, Bengaluru", "Bengaluru"]
+    assert seen_queries == ["Indiranagar, Bengaluru", "Indiranagar", "Bengaluru"]
     assert loc is not None
     assert loc.city == "Bengaluru"
     assert loc.country_code == "IN"
     assert loc.timezone == "Asia/Kolkata"
     assert loc.coordinates.latitude == pytest.approx(12.97194)
+
+
+def test_open_meteo_geocoding_city_state_prefers_city_before_state() -> None:
+    seen_queries: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        q = request.url.params.get("name", "")
+        seen_queries.append(q)
+        if q == "Bengaluru, Karnataka":
+            return httpx2.Response(200, json={"generationtime_ms": 0.2})
+        return httpx2.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "name": "Bengaluru",
+                        "latitude": 12.97194,
+                        "longitude": 77.59369,
+                        "timezone": "Asia/Kolkata",
+                        "country_code": "IN",
+                        "country": "India",
+                        "admin1": "Karnataka",
+                    }
+                ]
+            },
+        )
+
+    async def run() -> GeoLocation | None:
+        async with _mock_client(handler) as client:
+            return await OpenMeteoGeocodingProvider(client).geocode("Bengaluru, Karnataka")
+
+    loc = asyncio.run(run())
+    assert seen_queries == ["Bengaluru, Karnataka", "Bengaluru"]
+    assert loc is not None
+    assert loc.city == "Bengaluru"
+    assert loc.state == "Karnataka"
+
+
+def test_open_meteo_geocoding_prefers_secondary_token_match() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        q = request.url.params.get("name", "")
+        if q == "Indiranagar, Karnataka":
+            return httpx2.Response(200, json={"generationtime_ms": 0.2})
+        return httpx2.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "name": "Indiranagar",
+                        "latitude": 26.87,
+                        "longitude": 80.99,
+                        "timezone": "Asia/Kolkata",
+                        "country_code": "IN",
+                        "country": "India",
+                        "admin1": "Uttar Pradesh",
+                    },
+                    {
+                        "name": "Indiranagar",
+                        "latitude": 12.9784,
+                        "longitude": 77.6408,
+                        "timezone": "Asia/Kolkata",
+                        "country_code": "IN",
+                        "country": "India",
+                        "admin1": "Karnataka",
+                    },
+                ]
+            },
+        )
+
+    async def run() -> GeoLocation | None:
+        async with _mock_client(handler) as client:
+            return await OpenMeteoGeocodingProvider(client).geocode("Indiranagar, Karnataka")
+
+    loc = asyncio.run(run())
+    assert loc is not None
+    assert loc.state == "Karnataka"
+    assert loc.coordinates.latitude == pytest.approx(12.9784)
 
 
 def test_open_meteo_forecast_preserves_units_and_never_labels_indian_naqi() -> None:
@@ -243,6 +320,119 @@ def test_cpcb_provider_parses_ist_timestamps_missing_na_and_staleness() -> None:
     assert stale_obs.status == "stale"
     assert stale_obs.freshness.is_stale is True
     assert stale_obs.status_reason is not None
+
+
+def test_cpcb_unknown_unit_and_mixed_freshness_not_concealed() -> None:
+    fresh_ist = (datetime.now(IST) - timedelta(minutes=10)).strftime("%d-%m-%Y %H:%M:%S")
+    stale_ist = (datetime.now(IST) - timedelta(minutes=240)).strftime("%d-%m-%Y %H:%M:%S")
+
+    def handler(_req: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "city": "Delhi",
+                        "state": "Delhi",
+                        "station": "ITO, Delhi - CPCB",
+                        "last_update": fresh_ist,
+                        "pollutant_id": "CO",
+                        "pollutant_avg": "1.1",
+                        "pollutant_unit": "NA",
+                    },
+                    {
+                        "city": "Delhi",
+                        "state": "Delhi",
+                        "station": "ITO, Delhi - CPCB",
+                        "last_update": stale_ist,
+                        "pollutant_id": "PM2.5",
+                        "pollutant_avg": "140",
+                        "pollutant_unit": "µg/m³",
+                    },
+                ]
+            },
+        )
+
+    loc = GeoLocation(
+        query="Delhi",
+        resolved_name="Delhi",
+        city="Delhi",
+        country_code="IN",
+        coordinates=Coordinates(latitude=28.6139, longitude=77.2090),
+        source="test",
+    )
+
+    async def run():
+        async with _mock_client(handler) as client:
+            return await CpcbDataGovProvider(
+                client, api_key="k", stale_threshold_minutes=120
+            ).fetch_observations(loc)
+
+    obs = asyncio.run(run())
+    assert obs.pollutants["co"].unit == "unknown"
+    assert obs.pollutants["co"].is_stale is False
+    assert obs.pollutants["pm2_5"].is_stale is True
+    assert obs.stale_pollutants == ["pm2_5"]
+    assert obs.freshness.is_stale is True
+    assert obs.status == "stale"
+
+
+def test_openaq_falls_back_to_next_nearby_station_when_nearest_has_no_usable_values() -> None:
+    obs_utc = (datetime.now(timezone.utc) - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        path = str(request.url.path)
+        if path == "/v3/locations":
+            return httpx2.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 1001,
+                            "name": "Nearest Empty Station",
+                            "coordinates": {"latitude": 28.6140, "longitude": 77.2091},
+                            "sensors": [{"id": 1, "parameter": {"name": "pm25", "units": ""}}],
+                        },
+                        {
+                            "id": 1002,
+                            "name": "Second Station With Data",
+                            "locality": "New Delhi",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 28.6200, "longitude": 77.2200},
+                            "sensors": [{"id": 2, "parameter": {"name": "pm25", "units": ""}}],
+                        },
+                    ]
+                },
+            )
+        if path == "/v3/locations/1001/latest":
+            return httpx2.Response(
+                200,
+                json={"results": [{"sensorsId": 1, "value": None, "datetime": {"utc": obs_utc}}]},
+            )
+        return httpx2.Response(
+            200,
+            json={"results": [{"sensorsId": 2, "value": 165.0, "datetime": {"utc": obs_utc}}]},
+        )
+
+    loc = GeoLocation(
+        query="Delhi",
+        resolved_name="Delhi",
+        city="Delhi",
+        country_code="IN",
+        coordinates=Coordinates(latitude=28.6139, longitude=77.2090),
+        source="test",
+    )
+
+    async def run():
+        async with _mock_client(handler) as client:
+            return await OpenAqV3Provider(client, api_key="k").fetch_observations(loc)
+
+    obs = asyncio.run(run())
+    assert obs.status == "available"
+    assert obs.station_id == "1002"
+    assert obs.station_name == "Second Station With Data"
+    assert obs.pollutants["pm2_5"].unit == "unknown"
+    assert obs.pollutants["pm2_5"].value == 165.0
 
 
 def test_cpcb_and_openaq_unconfigured_without_api_keys() -> None:

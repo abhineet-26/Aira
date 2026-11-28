@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 import math
 from typing import Any
 
-from app.schemas.environmental import FreshnessMetadata
+from app.schemas.environmental import FreshnessMetadata, PollutantMeasurement
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -90,6 +90,16 @@ def parse_cpcb_timestamp(raw: str | None) -> datetime | None:
     return parse_iso_utc(cleaned)
 
 
+def normalize_unit(raw_unit: Any) -> str:
+    """Return explicit unit string or 'unknown' when provider omits or sends NA."""
+    if raw_unit is None:
+        return "unknown"
+    cleaned = str(raw_unit).strip()
+    if not cleaned or cleaned.upper() in {"NA", "N/A", "NULL", "NONE", "-"}:
+        return "unknown"
+    return cleaned
+
+
 def compute_freshness(
     observed_at: datetime | None,
     retrieved_at: datetime,
@@ -115,6 +125,49 @@ def compute_freshness(
         is_stale=age_minutes > stale_threshold_minutes,
         stale_threshold_minutes=stale_threshold_minutes,
     )
+
+
+def evaluate_station_freshness(
+    pollutants: dict[str, PollutantMeasurement],
+    retrieved_at: datetime,
+    stale_threshold_minutes: int,
+) -> tuple[FreshnessMetadata, list[str]]:
+    """Evaluate per-pollutant freshness so a fresh reading never masks a stale one."""
+    stale_pollutants: list[str] = []
+    latest_observed: datetime | None = None
+    oldest_observed: datetime | None = None
+
+    for key, measurement in pollutants.items():
+        if measurement.value is None:
+            measurement.age_minutes = None
+            measurement.is_stale = None
+            continue
+
+        p_fresh = compute_freshness(
+            measurement.observed_at,
+            retrieved_at,
+            stale_threshold_minutes,
+        )
+        measurement.age_minutes = p_fresh.age_minutes
+        measurement.is_stale = p_fresh.is_stale
+        if p_fresh.is_stale:
+            stale_pollutants.append(key)
+
+        if p_fresh.observed_at is not None:
+            if latest_observed is None or p_fresh.observed_at > latest_observed:
+                latest_observed = p_fresh.observed_at
+            if oldest_observed is None or p_fresh.observed_at < oldest_observed:
+                oldest_observed = p_fresh.observed_at
+
+    # Use oldest valid timestamp for staleness check so stale metrics are never concealed.
+    bundle_freshness = compute_freshness(
+        observed_at=oldest_observed or latest_observed,
+        retrieved_at=retrieved_at,
+        stale_threshold_minutes=stale_threshold_minutes,
+    )
+    if stale_pollutants:
+        bundle_freshness.is_stale = True
+    return bundle_freshness, sorted(stale_pollutants)
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
