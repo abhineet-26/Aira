@@ -13,12 +13,14 @@ from app.api.v1.router import build_api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
+from app.core.rate_limit import build_rate_limiter
 from app.db.session import create_db_engine, create_session_factory, init_db
 from app.providers.cpcb import CpcbDataGovProvider
 from app.providers.gemini import GeminiInteractionsProvider
 from app.providers.open_meteo import OpenMeteoForecastProvider, OpenMeteoGeocodingProvider
 from app.providers.openaq import OpenAqV3Provider
 from app.services.assistant import AssistantService
+from app.services.email import InMemoryEmailProvider, MetadataOnlyEmailProvider
 from app.services.environmental import EnvironmentalDataService
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -121,6 +123,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app_instance.state.http_client = http_client
         app_instance.state.environmental_service = environmental_service
         app_instance.state.assistant_service = assistant_service
+        app_instance.state.rate_limiter = build_rate_limiter(resolved_settings)
+        if getattr(app_instance.state, "email_provider", None) is None:
+            app_instance.state.email_provider = (
+                InMemoryEmailProvider()
+                if resolved_settings.env == "test"
+                else MetadataOnlyEmailProvider()
+            )
         logger.info(
             "Aira backend initialized",
             extra={"environment": resolved_settings.env},
@@ -148,7 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=resolved_settings.cors_origins,
         allow_credentials=resolved_settings.cors_allow_credentials,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-CSRF-Token"],
         expose_headers=["X-Request-ID"],
     )
 
@@ -182,11 +191,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return response
 
+    enable_authenticated_routes = (not is_prod) or resolved_settings.is_auth_configured
     register_exception_handlers(application)
     application.include_router(
         build_api_v1_router(
-            include_household=not is_prod,
-            include_impact=not is_prod,
+            include_auth=enable_authenticated_routes,
+            include_household=enable_authenticated_routes,
+            include_impact=enable_authenticated_routes,
         )
     )
     return application

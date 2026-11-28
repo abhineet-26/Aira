@@ -50,6 +50,17 @@ def impact_settings(tmp_path: Path) -> Settings:
 def impact_client(impact_settings: Settings) -> Iterator[TestClient]:
     application = create_app(settings=impact_settings)
     with TestClient(application) as test_client:
+        reg = test_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "impact-owner@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+                "display_name": "Impact Owner",
+            },
+        )
+        assert reg.status_code == 201, reg.text
+        token = reg.json()["access_token"]
+        test_client.headers["Authorization"] = f"Bearer {token}"
         yield test_client
 
 
@@ -602,7 +613,7 @@ def test_timezone_boundaries_and_weekly_rhythm_aggregation(impact_client: TestCl
     assert totals["unquantified_events_count"] == 1
     assert totals["unquantified_emissions_events_count"] == 1
     assert totals["quantified_avoided_emissions_kg_co2"] == 0.56
-    assert "single-workspace" in rhythm_body["ownership_notice"].lower()
+    assert "authenticated single-owner" in rhythm_body["ownership_notice"].lower()
     assert "medical" in rhythm_body["privacy_notice"].lower()
 
     # Invalid query timezone and naive as_of rejected with 422
@@ -793,7 +804,7 @@ def test_impact_api_fails_closed_in_production(tmp_path: Path) -> None:
         assert unknown_resp.status_code == 503
         assert unknown_resp.json()["code"] == "impact_disabled_in_production"
 
-    # Explicit development and test settings permit access
+    # Explicit development and test settings require authenticated ownership (never anonymous access)
     for allowed_env in ("development", "test"):
         allowed_settings = Settings(
             env=allowed_env,
@@ -802,12 +813,24 @@ def test_impact_api_fails_closed_in_production(tmp_path: Path) -> None:
         )
         allowed_app = create_app(settings=allowed_settings)
         with TestClient(allowed_app) as allowed_client:
-            list_resp = allowed_client.get("/api/v1/impact/receipts")
+            assert allowed_client.get("/api/v1/impact/receipts").status_code == 401
+            reg = allowed_client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"impact-{allowed_env}@example.com",
+                    "password": "CorrectHorseBatteryStaple123!",
+                    "display_name": "Impact Owner",
+                },
+            )
+            assert reg.status_code == 201
+            headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+            list_resp = allowed_client.get("/api/v1/impact/receipts", headers=headers)
             assert list_resp.status_code == 200
-            rhythm_resp = allowed_client.get("/api/v1/impact/rhythm")
+            rhythm_resp = allowed_client.get("/api/v1/impact/rhythm", headers=headers)
             assert rhythm_resp.status_code == 200
             create_resp = allowed_client.post(
                 "/api/v1/impact/events",
+                headers=headers,
                 json={
                     "confirmed_completed": True,
                     "event_type": "indoor_source_control",

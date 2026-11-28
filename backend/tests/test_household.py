@@ -16,6 +16,7 @@ from app.db.models import (
     HouseholdProfileRecord,
     IndoorObservationRecord,
     SchemaMigrationRecord,
+    UserRecord,
     apply_phase5_migrations,
 )
 from app.db.session import create_db_engine, create_session_factory
@@ -54,6 +55,17 @@ def household_settings(tmp_path: Path) -> Settings:
 def household_client(household_settings: Settings) -> Iterator[TestClient]:
     application = create_app(settings=household_settings)
     with TestClient(application) as test_client:
+        reg = test_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "household-owner@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+                "display_name": "Household Owner",
+            },
+        )
+        assert reg.status_code == 201, reg.text
+        token = reg.json()["access_token"]
+        test_client.headers["Authorization"] = f"Bearer {token}"
         yield test_client
 
 
@@ -162,8 +174,8 @@ def test_household_full_crud_lifecycle(household_client: TestClient) -> None:
     assert created["share_aggregate_circle"] is False
     assert created["alerts_enabled"] is True
     assert created["onboarding_completed"] is False
-    assert "unauthenticated" in created["ownership_notice"].lower()
-    assert "single-workspace" in created["ownership_notice"].lower()
+    assert "authenticated" in created["ownership_notice"].lower()
+    assert "single-owner" in created["ownership_notice"].lower()
     assert "medical diagnoses" in created["privacy_notice"].lower()
 
     list_resp = household_client.get("/api/v1/household/profiles")
@@ -361,6 +373,13 @@ def test_repository_rolls_back_transaction_on_commit_failure(
             def failing_commit() -> None:
                 raise SQLAlchemyError("simulated commit failure")
 
+            owner = UserRecord(
+                email="rollback@example.com",
+                password_hash="$argon2id$stub",
+                display_name="Rollback",
+            )
+            session.add(owner)
+            session.commit()
             monkeypatch.setattr(session, "rollback", tracking_rollback)
             monkeypatch.setattr(session, "commit", failing_commit)
 
@@ -368,6 +387,7 @@ def test_repository_rolls_back_transaction_on_commit_failure(
                 repo.create_household(
                     session,
                     HouseholdCreateRequest(household_label="Should Roll Back"),
+                    owner_user_id=owner.id,
                 )
             assert rollback_calls == 1
 
@@ -506,6 +526,13 @@ def test_to_decision_engine_household_adapter_fidelity_with_phase4(tmp_path: Pat
         repo = HouseholdRepository()
 
         with session_factory() as session:
+            owner = UserRecord(
+                email="adapter-test@example.com",
+                password_hash="$argon2id$stub",
+                display_name="Adapter",
+            )
+            session.add(owner)
+            session.commit()
             profile = repo.create_household(
                 session,
                 HouseholdCreateRequest(
@@ -527,6 +554,7 @@ def test_to_decision_engine_household_adapter_fidelity_with_phase4(tmp_path: Pat
                     excluded_categories=["air_purifier"],
                     practical_constraints=["rented_flat"],
                 ),
+                owner_user_id=owner.id,
             )
             # Add 12 observations to verify deterministic cap at 10 (newest first)
             for idx in range(12):
@@ -546,7 +574,7 @@ def test_to_decision_engine_household_adapter_fidelity_with_phase4(tmp_path: Pat
                     )
                 )
             session.commit()
-            loaded = repo.get_household(session, profile.id)
+            loaded = repo.get_household(session, profile.id, owner_user_id=owner.id)
             assert loaded is not None
 
         adapted = to_decision_engine_household(loaded, max_observations=10)
@@ -703,7 +731,7 @@ def test_household_api_fails_closed_in_production(tmp_path: Path) -> None:
         assert unknown_list.status_code == 503
         assert unknown_list.json()["code"] == "household_disabled_in_production"
 
-    # 6. Explicit development and test settings permit access
+    # 6. Explicit development and test settings require authenticated ownership (never anonymous access)
     for allowed_env in ("development", "test"):
         allowed_settings = Settings(
             env=allowed_env,
@@ -712,10 +740,23 @@ def test_household_api_fails_closed_in_production(tmp_path: Path) -> None:
         )
         allowed_app = create_app(settings=allowed_settings)
         with TestClient(allowed_app) as allowed_client:
-            list_resp = allowed_client.get("/api/v1/household/profiles")
+            anon_list = allowed_client.get("/api/v1/household/profiles")
+            assert anon_list.status_code == 401
+            reg = allowed_client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"owner-{allowed_env}@example.com",
+                    "password": "CorrectHorseBatteryStaple123!",
+                    "display_name": "Env Owner",
+                },
+            )
+            assert reg.status_code == 201
+            headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+            list_resp = allowed_client.get("/api/v1/household/profiles", headers=headers)
             assert list_resp.status_code == 200
             create_resp = allowed_client.post(
                 "/api/v1/household/profiles",
+                headers=headers,
                 json={"city_short": "Bengaluru"},
             )
             assert create_resp.status_code == 201

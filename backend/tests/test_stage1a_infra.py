@@ -353,8 +353,20 @@ def test_postgres_migrations_constraints_and_api_smoke_in_ci() -> None:
     app = create_app(settings=test_pg_settings)
     with TestClient(app) as client:
         assert client.get("/api/v1/ready").status_code == 200
+        assert client.get("/api/v1/household/profiles").status_code == 401
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": f"pg-ci-{datetime.now(timezone.utc).timestamp()}@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+                "display_name": "PG CI User",
+            },
+        )
+        assert reg.status_code == 201, reg.text
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
         h_resp = client.post(
             "/api/v1/household/profiles",
+            headers=headers,
             json={"household_label": "PG CI Home", "city_short": "Bengaluru"},
         )
         assert h_resp.status_code == 201
@@ -362,6 +374,7 @@ def test_postgres_migrations_constraints_and_api_smoke_in_ci() -> None:
 
         i_resp = client.post(
             "/api/v1/impact/events",
+            headers=headers,
             json={
                 "confirmed_completed": True,
                 "event_type": "commute_mode_shift",
@@ -373,7 +386,7 @@ def test_postgres_migrations_constraints_and_api_smoke_in_ci() -> None:
             },
         )
         assert i_resp.status_code == 201
-        assert client.delete(f"/api/v1/household/profiles/{hid}").status_code == 204
+        assert client.delete(f"/api/v1/household/profiles/{hid}", headers=headers).status_code == 204
 
     # Production app on Postgres must start without running create_all and pass readiness check
     prod_pg_settings = Settings(

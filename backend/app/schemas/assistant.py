@@ -39,6 +39,7 @@ class AskAiraRequest(BaseModel):
     location: str | None = Field(default=None, min_length=1, max_length=120)
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    household_id: str | None = Field(default=None, max_length=64)
     household_summary: str | None = Field(default=None, max_length=200)
     household_context: HouseholdContextInput | None = None
     history: list[ConversationTurn] = Field(default_factory=list, max_length=6)

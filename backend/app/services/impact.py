@@ -201,9 +201,13 @@ class ImpactService:
         self,
         session: Session,
         payload: ImpactEventCreateRequest,
+        *,
+        owner_user_id: str,
     ) -> tuple[ImpactReceiptResponse, bool]:
-        if payload.household_id is not None and not self._repository.household_exists(
-            session, payload.household_id
+        if payload.household_id is not None and not self._repository.household_exists_for_owner(
+            session,
+            payload.household_id,
+            owner_user_id=owner_user_id,
         ):
             raise AppError(
                 code="household_not_found",
@@ -221,7 +225,11 @@ class ImpactService:
         )
 
         if payload.idempotency_key is not None:
-            existing = self._repository.get_by_idempotency_key(session, payload.idempotency_key)
+            existing = self._repository.get_by_idempotency_key(
+                session,
+                payload.idempotency_key,
+                owner_user_id=owner_user_id,
+            )
             if existing is not None:
                 if existing.request_fingerprint != fingerprint:
                     raise AppError(
@@ -242,6 +250,7 @@ class ImpactService:
 
         structured_inputs = payload.to_structured_inputs()
         record = ImpactEventRecord(
+            owner_user_id=owner_user_id,
             household_id=payload.household_id,
             idempotency_key=payload.idempotency_key,
             request_fingerprint=fingerprint,
@@ -292,6 +301,7 @@ class ImpactService:
         self,
         session: Session,
         *,
+        owner_user_id: str,
         period: ReceiptPeriod = "week",
         tz_name: str = "Asia/Kolkata",
         as_of: datetime | None = None,
@@ -304,6 +314,16 @@ class ImpactService:
             as_of=as_of,
             household_id=household_id,
         )
+        if normalized_household_id is not None and not self._repository.household_exists_for_owner(
+            session,
+            normalized_household_id,
+            owner_user_id=owner_user_id,
+        ):
+            raise AppError(
+                code="household_not_found",
+                message=f"Household profile '{normalized_household_id}' was not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
         as_of_local_date = resolved_as_of.astimezone(tz_info).date()
 
         start_utc: datetime | None = None
@@ -328,6 +348,7 @@ class ImpactService:
 
         records = self._repository.list_events(
             session,
+            owner_user_id=owner_user_id,
             start_utc=start_utc,
             end_utc=end_utc,
             household_id=normalized_household_id,
@@ -357,6 +378,7 @@ class ImpactService:
         self,
         session: Session,
         *,
+        owner_user_id: str,
         days: int = 7,
         tz_name: str = "Asia/Kolkata",
         as_of: datetime | None = None,
@@ -367,6 +389,16 @@ class ImpactService:
             as_of=as_of,
             household_id=household_id,
         )
+        if normalized_household_id is not None and not self._repository.household_exists_for_owner(
+            session,
+            normalized_household_id,
+            owner_user_id=owner_user_id,
+        ):
+            raise AppError(
+                code="household_not_found",
+                message=f"Household profile '{normalized_household_id}' was not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
         end_local_date: date = resolved_as_of.astimezone(tz_info).date()
         start_local_date: date = end_local_date - timedelta(days=days - 1)
         start_utc = datetime.combine(start_local_date, time.min, tzinfo=tz_info).astimezone(
@@ -378,6 +410,7 @@ class ImpactService:
 
         records = self._repository.list_events(
             session,
+            owner_user_id=owner_user_id,
             start_utc=start_utc,
             end_utc=end_utc,
             household_id=normalized_household_id,
@@ -425,8 +458,18 @@ class ImpactService:
             totals=_aggregate_totals(records),
         )
 
-    def delete_event(self, session: Session, event_id: str) -> None:
-        deleted = self._repository.delete_event(session, event_id)
+    def delete_event(
+        self,
+        session: Session,
+        event_id: str,
+        *,
+        owner_user_id: str,
+    ) -> None:
+        deleted = self._repository.delete_event(
+            session,
+            event_id,
+            owner_user_id=owner_user_id,
+        )
         if not deleted:
             raise AppError(
                 code="impact_event_not_found",

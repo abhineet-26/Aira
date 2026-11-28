@@ -37,6 +37,25 @@ class Settings(BaseSettings):
     distributed_rate_limit_enabled: bool = False
     rate_limit_backend: Literal["auto", "memory", "redis"] = "auto"
 
+    # Authentication & session settings (Stage 1B)
+    jwt_secret: SecretStr | None = None
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    access_token_ttl_minutes: int = Field(default=15, ge=1, le=60)
+    refresh_token_ttl_days: int = Field(default=14, ge=1, le=90)
+    auth_cookie_name: str = "aira_refresh_token"
+    auth_csrf_cookie_name: str = "aira_csrf_token"
+    auth_cookie_secure: bool | None = None
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    auth_cookie_domain: str | None = None
+    require_verified_email_for_writes: bool = False
+    email_verification_ttl_hours: int = Field(default=24, ge=1, le=168)
+    password_reset_ttl_minutes: int = Field(default=30, ge=5, le=120)
+    login_max_failed_attempts: int = Field(default=5, ge=3, le=20)
+    login_lockout_minutes: int = Field(default=15, ge=1, le=120)
+    auth_rate_limit_per_minute: int = Field(default=20, ge=1, le=200)
+    assistant_user_rate_limit_per_minute: int = Field(default=10, ge=1, le=120)
+    assistant_user_daily_quota: int = Field(default=40, ge=1, le=5000)
+
     # Environmental data provider settings
     provider_timeout_seconds: float = Field(default=8.0, gt=0.0, le=60.0)
     geocode_cache_ttl_seconds: int = Field(default=86400, ge=0)
@@ -140,7 +159,32 @@ class Settings(BaseSettings):
                     "AIRA_REDIS_URL is required in production when "
                     "AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED=true; refusing per-process memory fallback."
                 )
+            if self.jwt_secret is not None:
+                raw_jwt = self.jwt_secret.get_secret_value().strip()
+                if len(raw_jwt) < 32:
+                    raise ValueError(
+                        "AIRA_JWT_SECRET must be at least 32 characters in production."
+                    )
+            if self.auth_cookie_secure is False:
+                raise ValueError("AIRA_AUTH_COOKIE_SECURE cannot be false in production.")
         return self
+
+    @property
+    def is_auth_configured(self) -> bool:
+        """Return True when authentication can safely verify/issue tokens in this environment."""
+        if self.env in ("development", "test"):
+            return True
+        if self.env == "production":
+            raw = self.jwt_secret.get_secret_value().strip() if self.jwt_secret else ""
+            return len(raw) >= 32
+        return False
+
+    @property
+    def effective_auth_cookie_secure(self) -> bool:
+        """Always send Secure cookies in production unless explicitly dev/test HTTP."""
+        if self.auth_cookie_secure is not None:
+            return self.auth_cookie_secure
+        return self.env == "production"
 
 
 @lru_cache(maxsize=1)

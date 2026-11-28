@@ -2,6 +2,9 @@ import type {
   BackendAirQualityInterpretationResponse,
   BackendAskAiraRequest,
   BackendAskAiraResponse,
+  BackendAuthMessageResponse,
+  BackendAuthSessionResponse,
+  BackendEmailAddressRequest,
   BackendEnvironmentalSnapshot,
   BackendErrorResponse,
   BackendHouseholdCreateRequest,
@@ -15,9 +18,14 @@ import type {
   BackendImpactRhythmResponse,
   BackendIndoorObservationCreateRequest,
   BackendIndoorObservationResponse,
+  BackendLoginRequest,
+  BackendPasswordResetConfirmRequest,
   BackendReceiptPeriod,
   BackendRecommendationRequest,
   BackendRecommendationResponse,
+  BackendRegisterRequest,
+  BackendUserResponse,
+  BackendVerifyEmailRequest,
 } from '../types/backend';
 import type { DataMode } from '../types/aira';
 
@@ -25,6 +33,32 @@ const DEFAULT_API_BASE_URL = 'http://localhost:8000';
 const DEFAULT_TIMEOUT_MS = 15000;
 export const DATA_MODE_STORAGE_KEY = 'aira_data_mode_v1';
 export const HOUSEHOLD_ID_STORAGE_KEY = 'aira_household_profile_id_v1';
+export const LIVE_CHAT_HISTORY_STORAGE_KEY = 'aira_chat_history_live_v1';
+export const CSRF_COOKIE_NAME = 'aira_csrf_token';
+
+export function readCsrfCookie(cookieName = CSRF_COOKIE_NAME): string | null {
+  if (typeof document === 'undefined' || !document.cookie) return null;
+  const pairs = document.cookie.split(';');
+  for (const pair of pairs) {
+    const idx = pair.indexOf('=');
+    if (idx <= 0) continue;
+    const name = pair.slice(0, idx).trim();
+    if (name === cookieName) {
+      return decodeURIComponent(pair.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+export function clearUserScopedBrowserCaches(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(HOUSEHOLD_ID_STORAGE_KEY);
+    window.localStorage.removeItem(LIVE_CHAT_HISTORY_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 function readViteEnv(): Record<string, string | undefined> {
   try {
@@ -124,6 +158,17 @@ export class AiraApiError extends Error {
     return this.status === 0;
   }
 
+  get isUnauthorized(): boolean {
+    return this.status === 401;
+  }
+
+  get isAuthDisabledInProduction(): boolean {
+    return (
+      this.code === 'auth_disabled_in_production' ||
+      this.code === 'auth_not_configured'
+    );
+  }
+
   get isNotFound(): boolean {
     return this.status === 404;
   }
@@ -164,6 +209,8 @@ export interface ApiClientOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  initialAccessToken?: string | null;
+  onSessionChange?: (session: BackendAuthSessionResponse | null) => void;
 }
 
 function buildLocationSearchParams(target: LocationTargetQuery): URLSearchParams {
@@ -182,11 +229,19 @@ export function createApiClient(options: ApiClientOptions = {}) {
   const baseUrl = resolveApiBaseUrl(options.baseUrl);
   const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  // Access tokens remain strictly in-memory (never persisted to localStorage).
+  let accessToken: string | null = options.initialAccessToken ?? null;
+  let refreshInFlight: Promise<BackendAuthSessionResponse | null> | null = null;
 
-  async function requestJson<T>(
+  function setInMemoryAccessToken(token: string | null): void {
+    accessToken = token && token.trim() ? token.trim() : null;
+  }
+
+  async function executeFetch<T>(
     path: string,
     init: RequestInit = {},
-    expectNoContent = false
+    expectNoContent = false,
+    allowRefreshRetry = true
   ): Promise<T> {
     const url = `${baseUrl}${path}`;
     const controller = new AbortController();
@@ -200,14 +255,29 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (!headers.has('Accept')) {
         headers.set('Accept', 'application/json');
       }
+      if (accessToken && !headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${accessToken}`);
+      }
 
       const response = await fetchFn(url, {
         ...init,
+        credentials: init.credentials ?? 'include',
         headers,
         signal: init.signal ?? controller.signal,
       });
 
       const requestId = response.headers.get('X-Request-ID');
+
+      if (
+        response.status === 401 &&
+        allowRefreshRetry &&
+        !path.startsWith('/api/v1/auth/')
+      ) {
+        const refreshed = await refreshSessionInternal();
+        if (refreshed?.access_token) {
+          return executeFetch<T>(path, init, expectNoContent, false);
+        }
+      }
 
       if (!response.ok) {
         let errorPayload: Partial<BackendErrorResponse> & { detail?: string } = {};
@@ -265,8 +335,150 @@ export function createApiClient(options: ApiClientOptions = {}) {
     }
   }
 
+  function requestJson<T>(
+    path: string,
+    init: RequestInit = {},
+    expectNoContent = false
+  ): Promise<T> {
+    return executeFetch<T>(path, init, expectNoContent, true);
+  }
+
+  async function refreshSessionInternal(): Promise<BackendAuthSessionResponse | null> {
+    if (refreshInFlight) {
+      return refreshInFlight;
+    }
+    refreshInFlight = (async () => {
+      try {
+        const csrf = readCsrfCookie();
+        const headers: Record<string, string> = {};
+        if (csrf) {
+          headers['X-CSRF-Token'] = csrf;
+        }
+        const session = await executeFetch<BackendAuthSessionResponse>(
+          '/api/v1/auth/refresh',
+          { method: 'POST', headers },
+          false,
+          false
+        );
+        setInMemoryAccessToken(session.access_token);
+        options.onSessionChange?.(session);
+        return session;
+      } catch {
+        setInMemoryAccessToken(null);
+        options.onSessionChange?.(null);
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+    return refreshInFlight;
+  }
+
   return {
     baseUrl,
+    getAccessToken: () => accessToken,
+    setAccessToken: setInMemoryAccessToken,
+
+    async register(payload: BackendRegisterRequest): Promise<BackendAuthSessionResponse> {
+      const session = await requestJson<BackendAuthSessionResponse>('/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setInMemoryAccessToken(session.access_token);
+      options.onSessionChange?.(session);
+      return session;
+    },
+
+    async login(payload: BackendLoginRequest): Promise<BackendAuthSessionResponse> {
+      const session = await requestJson<BackendAuthSessionResponse>('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setInMemoryAccessToken(session.access_token);
+      options.onSessionChange?.(session);
+      return session;
+    },
+
+    async refreshSession(): Promise<BackendAuthSessionResponse> {
+      const csrf = readCsrfCookie();
+      const headers: Record<string, string> = {};
+      if (csrf) {
+        headers['X-CSRF-Token'] = csrf;
+      }
+      const session = await executeFetch<BackendAuthSessionResponse>(
+        '/api/v1/auth/refresh',
+        { method: 'POST', headers },
+        false,
+        false
+      );
+      setInMemoryAccessToken(session.access_token);
+      options.onSessionChange?.(session);
+      return session;
+    },
+
+    async logout(): Promise<void> {
+      try {
+        const csrf = readCsrfCookie();
+        const headers: Record<string, string> = {};
+        if (csrf) {
+          headers['X-CSRF-Token'] = csrf;
+        }
+        await executeFetch<void>(
+          '/api/v1/auth/logout',
+          { method: 'POST', headers },
+          true,
+          false
+        );
+      } finally {
+        setInMemoryAccessToken(null);
+        options.onSessionChange?.(null);
+      }
+    },
+
+    async logoutAll(): Promise<void> {
+      try {
+        await executeFetch<void>('/api/v1/auth/logout-all', { method: 'POST' }, true, false);
+      } finally {
+        setInMemoryAccessToken(null);
+        options.onSessionChange?.(null);
+      }
+    },
+
+    getMe(): Promise<BackendUserResponse> {
+      return requestJson<BackendUserResponse>('/api/v1/auth/me');
+    },
+
+    verifyEmail(payload: BackendVerifyEmailRequest): Promise<BackendUserResponse> {
+      return requestJson<BackendUserResponse>('/api/v1/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    resendVerification(payload: BackendEmailAddressRequest): Promise<BackendAuthMessageResponse> {
+      return requestJson<BackendAuthMessageResponse>('/api/v1/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    requestPasswordReset(
+      payload: BackendEmailAddressRequest
+    ): Promise<BackendAuthMessageResponse> {
+      return requestJson<BackendAuthMessageResponse>('/api/v1/auth/password-reset/request', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    confirmPasswordReset(
+      payload: BackendPasswordResetConfirmRequest
+    ): Promise<BackendAuthMessageResponse> {
+      return requestJson<BackendAuthMessageResponse>('/api/v1/auth/password-reset/confirm', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
 
     getEnvironmentalSnapshot(target: LocationTargetQuery): Promise<BackendEnvironmentalSnapshot> {
       const params = buildLocationSearchParams(target);

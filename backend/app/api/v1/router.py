@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     air_quality,
     assistant,
+    auth,
     environmental,
     health,
     household,
@@ -13,6 +14,7 @@ from app.api.v1 import (
 
 def build_api_v1_router(
     *,
+    include_auth: bool = True,
     include_household: bool = True,
     include_impact: bool = True,
 ) -> APIRouter:
@@ -21,6 +23,8 @@ def build_api_v1_router(
     router.include_router(health.router)
     router.include_router(environmental.router)
     router.include_router(air_quality.router)
+    if include_auth:
+        router.include_router(auth.router)
     if include_household:
         router.include_router(household.router)
     if include_impact:

@@ -84,9 +84,8 @@ EVENT_DOMAIN_MAP: dict[ImpactEventType, ActionDomain] = {
 }
 
 DEFAULT_IMPACT_OWNERSHIP_NOTICE = (
-    "Single-workspace unauthenticated access: impact receipts stored in this backend instance "
-    "belong to this local workspace without user authentication, tenant isolation, or "
-    "community/global aggregation."
+    "Authenticated single-owner isolation: impact receipts belong strictly to the owning "
+    "authenticated user account with per-user scoped idempotency."
 )
 DEFAULT_IMPACT_PRIVACY_NOTICE = (
     "Data minimization policy: only allowlisted action categories, durations, trip distances, "

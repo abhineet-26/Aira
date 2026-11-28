@@ -1,9 +1,13 @@
 from datetime import datetime, timezone
 import hmac
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Depends, Request, status
+from sqlalchemy.orm import Session
 
+from app.api.deps import enforce_assistant_user_quota, get_current_user
 from app.core.errors import AppError
+from app.db.models import UserRecord
+from app.db.session import get_db
 from app.providers.gemini import DEFAULT_GEMINI_MODEL, GeminiInteractionsProvider
 from app.schemas.assistant import AskAiraRequest, AskAiraResponse
 from app.schemas.decision import (
@@ -16,11 +20,12 @@ from app.services.aqi_interpreter import interpret_environmental_snapshot
 from app.services.assistant import AssistantService
 from app.services.decision_engine import evaluate_recommendations
 from app.services.environmental import EnvironmentalDataService
+from app.services.household import HouseholdService, to_decision_engine_household
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
-
 _ALLOWED_NON_PRODUCTION_ENVS = ("development", "test")
+_HOUSEHOLD_SERVICE = HouseholdService()
 
 
 def _require_production_assistant_access(request: Request) -> None:
@@ -88,9 +93,12 @@ def _resolve_assistant_service(request: Request) -> AssistantService:
 async def post_ask_aira(
     request: Request,
     payload: AskAiraRequest,
+    _: None = Depends(_require_production_assistant_access),
+    current_user: UserRecord = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> AskAiraResponse:
     """Answer user air-quality questions grounded strictly in Phase 3 NAQI and Phase 4 rules."""
-    _require_production_assistant_access(request)
+    enforce_assistant_user_quota(request, current_user)
 
     environmental_service: EnvironmentalDataService | None = getattr(
         request.app.state, "environmental_service", None
@@ -101,6 +109,16 @@ async def post_ask_aira(
             message="Environmental service is not initialized.",
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
+
+    resolved_household_context = payload.household_context
+    if payload.household_id:
+        owned_profile = _HOUSEHOLD_SERVICE.get_household(
+            db,
+            payload.household_id,
+            owner_user_id=current_user.id,
+        )
+        if resolved_household_context is None:
+            resolved_household_context = to_decision_engine_household(owned_profile)
 
     settings = getattr(request.app.state, "settings", None)
     indoor_stale_minutes = (
@@ -124,7 +142,7 @@ async def post_ask_aira(
         DecisionEngineInput(
             snapshot=snapshot,
             interpretation=interpretation,
-            household=payload.household_context or HouseholdContextInput(),
+            household=resolved_household_context or HouseholdContextInput(),
             evaluated_at=datetime.now(timezone.utc),
             indoor_stale_minutes=indoor_stale_minutes,
             indoor_future_skew_minutes=indoor_skew_minutes,

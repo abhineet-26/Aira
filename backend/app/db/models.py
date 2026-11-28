@@ -12,7 +12,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
-    UniqueConstraint,
+    text,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
@@ -69,6 +69,95 @@ class SchemaMigrationRecord(Base):
     applied_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=_utc_now)
 
 
+class UserRecord(Base):
+    """Registered user account with Argon2id password credentials and lock/version tracking."""
+
+    __tablename__ = "users"
+    __table_args__ = (
+        Index("ix_users_email", "email", unique=True),
+        CheckConstraint("failed_login_attempts >= 0", name="ck_users_failed_attempts_non_negative"),
+        CheckConstraint("token_version >= 1", name="ck_users_token_version_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime,
+        nullable=False,
+        default=_utc_now,
+        onupdate=_utc_now,
+    )
+
+    sessions: Mapped[list["AuthSessionRecord"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class AuthSessionRecord(Base):
+    """Rotating refresh-token session family; stores only SHA-256 hashes of opaque tokens."""
+
+    __tablename__ = "auth_sessions"
+    __table_args__ = (
+        Index("ix_auth_sessions_token_hash", "token_hash", unique=True),
+        Index("ix_auth_sessions_user_id", "user_id"),
+        Index("ix_auth_sessions_family_id", "family_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    family_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    replaced_by_session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=_utc_now)
+
+    user: Mapped["UserRecord"] = relationship(back_populates="sessions")
+
+
+class VerificationTokenRecord(Base):
+    """Single-use hashed token for email verification and password reset."""
+
+    __tablename__ = "auth_verification_tokens"
+    __table_args__ = (
+        Index("ix_auth_verification_tokens_hash", "token_hash", unique=True),
+        Index("ix_auth_verification_tokens_user_id", "user_id"),
+        CheckConstraint(
+            "purpose IN ('email_verification', 'password_reset')",
+            name="ck_auth_verification_token_purpose",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=_utc_now)
+
+
 class HouseholdProfileRecord(Base):
     """Voluntary, data-minimized household air-quality profile."""
 
@@ -80,9 +169,16 @@ class HouseholdProfileRecord(Base):
         ),
         Index("ix_household_profiles_created_at", "created_at"),
         Index("ix_household_profiles_onboarding_completed", "onboarding_completed"),
+        Index("ix_household_profiles_owner_user_id", "owner_user_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    # Nullable at DDL level only so legacy unauthenticated rows stay quarantined (NULL) until explicitly triaged.
+    owner_user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
     household_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
     location_query: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     city_short: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -240,7 +336,15 @@ class ImpactEventRecord(Base):
 
     __tablename__ = "impact_events"
     __table_args__ = (
-        UniqueConstraint("idempotency_key", name="uq_impact_events_idempotency_key"),
+        Index(
+            "uq_impact_events_owner_idempotency",
+            "owner_user_id",
+            "idempotency_key",
+            unique=True,
+            sqlite_where=text("owner_user_id IS NOT NULL AND idempotency_key IS NOT NULL"),
+            postgresql_where=text("owner_user_id IS NOT NULL AND idempotency_key IS NOT NULL"),
+        ),
+        Index("ix_impact_events_owner_occurred", "owner_user_id", "occurred_at"),
         Index("ix_impact_events_occurred_at", "occurred_at"),
         Index("ix_impact_events_local_date", "local_date"),
         Index("ix_impact_events_domain_occurred", "action_domain", "occurred_at"),
@@ -282,6 +386,12 @@ class ImpactEventRecord(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    # Direct owner FK ensures deleting a household (ondelete=SET NULL) never orphans/transfers impact receipts.
+    owner_user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
     household_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("household_profiles.id", ondelete="SET NULL"),

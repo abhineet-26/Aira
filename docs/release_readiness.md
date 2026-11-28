@@ -1,24 +1,26 @@
-# Aira Production Restrictions, Security Boundaries & Release Readiness
+# Aira Production Restrictions, Security Boundaries, Commercial Safeguards & Release Readiness
 
-> **IMPORTANT — DEPLOYMENT STATUS**  
-> **Aira is NOT ready for public multi-user production deployment yet.**  
-> Until user authentication, session management, and per-household ownership ACLs are implemented—and Ask Aira is placed behind an authenticated, distributed rate-limited API gateway—unauthenticated household persistence, unauthenticated impact persistence, and unrestricted public Gemini access remain intentionally disabled or fail-closed in `AIRA_ENV="production"`.
+> **IMPORTANT — DEPLOYMENT STATUS (COMMERCIAL MODEL)**  
+> **Stage 1A (Infrastructure Foundation) and Stage 1B (Multi-User Authentication & Per-User Ownership Isolation) are complete, verified, and fail-closed.**  
+> **Aira is STILL NOT ready for public multi-user commercial launch** until the remaining operational, legal/privacy, external-data commercial licensing, and real-time delivery prerequisites in Section 4 are completed and verified.
 
 ---
 
 ## 1. Active Production Fail-Closed Guardrails
 
-All production boundaries below are enforced in `backend/app/core/config.py`, `backend/app/main.py`, `backend/app/api/v1/household.py`, `backend/app/api/v1/impact.py`, and `backend/app/api/v1/assistant.py`:
+All production boundaries below are enforced in `backend/app/core/config.py`, `backend/app/core/rate_limit.py`, `backend/app/api/deps.py`, `backend/app/main.py`, and `backend/app/api/v1/{auth,household,impact,assistant}.py`:
 
 | Surface | Behavior when `AIRA_ENV="production"` | Fail-Closed Mechanism |
 |---|---|---|
 | OpenAPI / Swagger / ReDoc | Disabled (`404`) | `docs_url=None`, `redoc_url=None`, `openapi_url=None` in `create_app()` |
-| Household CRUD (`/api/v1/household/*`) | Omitted from routing (`404`) and blocked at router dependency (`503 household_disabled_in_production`) | `include_household=not is_prod` + `_require_non_production_household_access` |
-| Unauthenticated Household Flag | Startup failure (`ValidationError`) if set `true` | `Settings.validate_production_safety()` rejects `AIRA_ENABLE_UNAUTHENTICATED_HOUSEHOLD_API=true` |
-| Impact Tracking (`/api/v1/impact/*`) | Omitted from routing (`404`) and blocked at router dependency (`503 impact_disabled_in_production`) | `include_impact=not is_prod` + `_require_non_production_impact_access` |
-| Unauthenticated Impact Flag | Startup failure (`ValidationError`) if set `true` | `Settings.validate_production_safety()` rejects `AIRA_ENABLE_UNAUTHENTICATED_IMPACT_API=true` |
-| Ask Aira (`/api/v1/assistant/ask`) | Default `AIRA_GEMINI_PUBLIC_ACCESS_MODE="disabled"`, missing `app.state.settings`, or unconfigured non-dev/test `env` returns `503 assistant_disabled_in_production` with zero Gemini API spend | `_require_production_assistant_access()` + `allow_live_gemini` check in `create_app()` |
-| Ask Aira Gateway Mode | If `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`, requires `AIRA_ASSISTANT_GATEWAY_TOKEN` (`>=16` chars) at startup and `X-Aira-Gateway-Token` match via `hmac.compare_digest` (`403 assistant_gateway_auth_required` on mismatch) | `Settings.validate_production_safety()` + `_require_production_assistant_access()` |
+| Runtime DDL (`create_all()`) | Skipped during lifespan startup | Requires explicit `alembic upgrade head` against PostgreSQL 16+ |
+| Auth & JWT Secret (`AIRA_JWT_SECRET`) | Auth, Household, and Impact routes are **omitted from routing (`404`)** if `AIRA_JWT_SECRET` is unset or `< 32` chars; `require_auth_configured` returns `503 auth_disabled_in_production` | `Settings.is_auth_configured` + `validate_production_safety()` |
+| Refresh & CSRF Cookie Security | Setting `AIRA_AUTH_COOKIE_SECURE=false` fails startup validation (`ValidationError`) | `Settings.validate_production_safety()` + `effective_auth_cookie_secure` |
+| Distributed Rate Limiting | `AIRA_RATE_LIMIT_BACKEND="memory"` or `AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED=true` without `AIRA_REDIS_URL` fails startup validation; unconfigured Redis in `production` uses `FailClosedRateLimiter` (`503 rate_limiter_unavailable`) on auth & Ask Aira quota checks | `Settings.validate_production_safety()` + `build_rate_limiter()` |
+| Household & Impact APIs | Require `Bearer` JWT (`401 authentication_required`) and enforce `owner_user_id = current_user.id` (`404` on foreign or legacy quarantined `owner_user_id=NULL` rows) | `Depends(get_current_user)` + repository owner filters |
+| Unauthenticated Compatibility Flags | Startup failure (`ValidationError`) if `AIRA_ENABLE_UNAUTHENTICATED_HOUSEHOLD_API=true` or `AIRA_ENABLE_UNAUTHENTICATED_IMPACT_API=true` | `Settings.validate_production_safety()` |
+| Ask Aira (`/api/v1/assistant/ask`) | Requires `Bearer` JWT (`401`), enforces per-user minute (`429 assistant_rate_limited`) & daily quota (`429 assistant_quota_exceeded`), checks optional `household_id` ownership (`404`), and defaults `AIRA_GEMINI_PUBLIC_ACCESS_MODE="disabled"` (`503 assistant_disabled_in_production`) with zero Gemini API spend | `Depends(get_current_user)` + `enforce_assistant_user_quota` + `_require_production_assistant_access()` |
+| Ask Aira Gateway Mode | When `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`, requires `AIRA_ASSISTANT_GATEWAY_TOKEN` (`>=16` chars) at startup and `hmac.compare_digest` match on `X-Aira-Gateway-Token` (`403 assistant_gateway_auth_required`) | `Settings.validate_production_safety()` + `_require_production_assistant_access()` |
 | CORS Wildcard (`*`) | Startup failure (`ValidationError`) | `Settings.validate_cors_origins()` disallows `"*"` |
 
 ---
@@ -36,8 +38,28 @@ All production boundaries below are enforced in `backend/app/core/config.py`, `b
 | `AIRA_ENV` | `"development" \| "test" \| "production"` | `"development"` | Controls fail-closed production protections |
 | `AIRA_LOG_LEVEL` | `"DEBUG" \| "INFO" \| "WARNING" \| "ERROR" \| "CRITICAL"` | `"INFO"` | Normalized uppercase |
 | `AIRA_CORS_ORIGINS` | comma-separated or JSON list (`"*"` disallowed) | `["http://localhost:3000","http://127.0.0.1:3000","http://localhost:5173","http://127.0.0.1:5173"]` | Explicit frontend origins only |
-| `AIRA_CORS_ALLOW_CREDENTIALS` | `bool` | `true` | CORS credentials flag |
-| `AIRA_DATABASE_URL` | non-empty `str` | `"sqlite:///./data/aira.db"` | Relative to `backend/` working directory |
+| `AIRA_CORS_ALLOW_CREDENTIALS` | `bool` | `true` | Required for `HttpOnly` refresh cookies |
+| `AIRA_DATABASE_URL` | non-empty `str` | `"sqlite:///./data/aira.db"` | Use `postgresql+psycopg://...` in production |
+| `AIRA_REDIS_URL` | `str \| null` | `null` | Redis connection URL for distributed rate limiting & quotas |
+| `AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED` | `bool` | `false` | Requires `AIRA_REDIS_URL` when `true` in production |
+| `AIRA_RATE_LIMIT_BACKEND` | `"auto" \| "memory" \| "redis"` | `"auto"` | `"memory"` rejected in production; `"auto"` selects Redis or fail-closed |
+| `AIRA_JWT_SECRET` | `SecretStr \| null` (`>=32` chars in prod) | `null` | HS256 signing key (prod fails closed if unset/short) |
+| `AIRA_JWT_ALGORITHM` | `"HS256"` | `"HS256"` | Access JWT signing algorithm |
+| `AIRA_ACCESS_TOKEN_TTL_MINUTES` | `int` (`1..60`) | `15` | Short-lived in-memory access token lifetime |
+| `AIRA_REFRESH_TOKEN_TTL_DAYS` | `int` (`1..90`) | `14` | Rotating refresh cookie session lifetime |
+| `AIRA_AUTH_COOKIE_NAME` | `str` | `"aira_refresh_token"` | `HttpOnly` refresh cookie (`Path=/api/v1/auth`) |
+| `AIRA_AUTH_CSRF_COOKIE_NAME` | `str` | `"aira_csrf_token"` | Readable double-submit CSRF cookie (`X-CSRF-Token`) |
+| `AIRA_AUTH_COOKIE_SECURE` | `bool \| null` | `null` (`true` in prod) | Cannot be `false` in production |
+| `AIRA_AUTH_COOKIE_SAMESITE` | `"lax" \| "strict" \| "none"` | `"lax"` | Refresh/CSRF cookie `SameSite` policy |
+| `AIRA_AUTH_COOKIE_DOMAIN` | `str \| null` | `null` | Optional cookie domain override |
+| `AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES` | `bool` | `false` | Set `true` (`403 email_verification_required`) once real email SaaS is wired |
+| `AIRA_EMAIL_VERIFICATION_TTL_HOURS` | `int` (`1..168`) | `24` | Email verification token expiry |
+| `AIRA_PASSWORD_RESET_TTL_MINUTES` | `int` (`5..120`) | `30` | Password reset token expiry |
+| `AIRA_LOGIN_MAX_FAILED_ATTEMPTS` | `int` (`3..20`) | `5` | Consecutive failed logins before lockout (`423`) |
+| `AIRA_LOGIN_LOCKOUT_MINUTES` | `int` (`1..120`) | `15` | Account lockout duration |
+| `AIRA_AUTH_RATE_LIMIT_PER_MINUTE` | `int` (`1..200`) | `20` | Per-IP+path limit on `/api/v1/auth/*` endpoints |
+| `AIRA_ASSISTANT_USER_RATE_LIMIT_PER_MINUTE` | `int` (`1..120`) | `10` | Per-user Ask Aira minute limit |
+| `AIRA_ASSISTANT_USER_DAILY_QUOTA` | `int` (`1..5000`) | `40` | Per-user daily Ask Aira quota (`UTC` day key) |
 | `AIRA_PROVIDER_TIMEOUT_SECONDS` | `float` (`> 0.0`, `<= 60.0`) | `8.0` | Timeout for Open-Meteo, CPCB, OpenAQ |
 | `AIRA_GEOCODE_CACHE_TTL_SECONDS` | `int` (`>= 0`) | `86400` | In-memory geocode cache TTL (`0` disables) |
 | `AIRA_OBSERVATION_CACHE_TTL_SECONDS` | `int` (`>= 0`) | `300` | In-memory ground-station cache TTL |
@@ -67,51 +89,51 @@ All production boundaries below are enforced in `backend/app/core/config.py`, `b
 
 ### Strict Secret-Handling Rules
 
-- **NEVER** place `GEMINI_API_KEY`, `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, or `AIRA_ASSISTANT_GATEWAY_TOKEN` into `src/` or any `VITE_*` variable—Vite inlines `VITE_*` values into client browser bundles.
-- `X-Aira-Gateway-Token` must be injected only by a trusted server-side reverse proxy / API gateway after authenticating the user and enforcing distributed rate limits & spend quotas—never sent from browser JavaScript.
-- Backend logs redact `SecretStr` fields (`repr(settings)`) and suppress `httpx2` INFO logs so query-parameter keys (such as `data.gov.in` `api-key`) are not printed to `stdout`.
+- **NEVER** place `AIRA_JWT_SECRET`, `GEMINI_API_KEY`, `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, or `AIRA_ASSISTANT_GATEWAY_TOKEN` into `src/` or any `VITE_*` variable—Vite inlines `VITE_*` values into client browser bundles.
+- Frontend access JWTs live **only in client memory** (`apiClient.ts`)—never stored in `localStorage` or `sessionStorage`.
+- `X-Aira-Gateway-Token` must be injected only by a trusted server-side reverse proxy / API gateway after enforcing upstream network controls alongside per-user Stage 1B quotas—never sent from browser JavaScript.
+- Backend logs redact `SecretStr` fields (`repr(settings)`) and suppress `httpx2` INFO logs so query-parameter keys (such as `data.gov.in` `api-key`) and auth/verification/reset tokens are never printed to `stdout`.
 
 ---
 
-## 3. Prerequisites Before Removing Fail-Closed Restrictions
+## 3. Stage 1B Authorization & Security Test Matrix
 
-Do **not** deploy Aira as a public multi-user service or remove the `production` guards until all items below are completed and verified:
+Verified automatically in `backend/tests/test_auth_and_ownership.py` (SQLite + PostgreSQL 16 CI) and `src/services/__tests__/auth.test.ts`:
 
-1. **User Authentication & Session Management:** Add verified user identity (OIDC/OAuth2 or signed session/JWT verification) on the backend.
-2. **Per-Household Ownership ACLs:** Scope every `household` (`profiles`, `members`, `indoor-observations`) and `impact` (`events`, `receipts`, `rhythm`, `DELETE`) query and mutation by authenticated `owner_user_id` (replacing the current single-workspace shared store).
-3. **Distributed Edge Rate Limiting & Gemini Spend Quotas:** Place `/api/v1/assistant/ask` behind an authenticated API gateway enforcing per-user/IP distributed rate limits and daily/monthly token spend caps, injecting `X-Aira-Gateway-Token` over private/mTLS transport alongside `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`.
-4. **Production Database & Migrations:** Replace local single-file SQLite (`sqlite:///./data/aira.db`) with a managed relational database (e.g., PostgreSQL) and proper versioned migrations if multi-worker concurrency or horizontal scaling is required.
-5. **TLS, Reverse Proxy & Monitoring:** Terminate TLS at the ingress/gateway, restrict `AIRA_CORS_ORIGINS` to exact production HTTPS origins, and wire structured JSON logs + `/api/v1/health` + `/api/v1/ready` probes to alerting.
-
----
-
-## 4. Phase 9 Verification & Audit Summary (Commit `0a41390`)
-
-- **Hardening fixes applied:**
-  - `backend/app/api/v1/assistant.py`: `_require_production_assistant_access()` fails closed (`503 assistant_disabled_in_production`) whenever `app.state.settings` is absent (`settings is None`) or `env not in ("development", "test")` (matching `household.py` and `impact.py`).
-  - `src/context/AiraContext.tsx`: Monotonic request sequence counters (`householdReqSeqRef`, `envReqSeqRef`, `recReqSeqRef`, `impactReqSeqRef`), invalidated on `dataMode` switches, prevent stale/out-of-order async responses from overwriting newer live state.
-  - `src/services/airaService.ts`: `readStorageSafe()` validates JSON shapes (`Array.isArray`, non-null plain object, boolean) before hydrating `localStorage` keys.
-  - `.env.example`: Removed unused `APP_URL`, set `GEMINI_API_KEY=""` (safe `deterministic_fallback` default), and added `VITE_API_BASE_URL="http://localhost:8000"` and `VITE_AIRA_DATA_MODE="live"`.
-- **Verified test & build results:**
-  - Backend (`cd backend && .venv/bin/pytest -v`): **179 passed** (0 failed, 0 skipped), including 6 Phase 9 regression tests (`test_assistant_missing_settings_fails_closed`, `test_indoor_exact_stale_boundary_60_minutes`, `test_indoor_exact_future_clock_skew_boundary_5_minutes`, `test_inf_and_very_negative_concentration_treated_as_invalid_value`, `test_distance_km_nan_and_inf_rejected_by_schema`, `test_period_all_pagination_limit_offset_and_total_matching_items`).
-  - Frontend typecheck (`npm run lint` / `tsc --noEmit`): **0 errors**.
-  - Frontend unit/integration tests (`./node_modules/.bin/tsx --test src/services/__tests__/*.test.ts`): **15 passed** (0 failed), including `readStorageSafe` corruption/shape-mismatch coverage.
-  - Frontend production build (`npm run build`): **passed** (`dist/`), and secret scan of `dist/` found **0** leaked secrets/keys.
-- **Dependency audit:**
-  - `npm audit --omit=dev`: **0 vulnerabilities**.
-  - Python dependency audit: `pip-audit` was **not installed** in `.venv` during Phase 9 (core `.venv` packages observed: `fastapi==0.165.0`, `pydantic==2.14.4`, `httpx2==2.16.2`, `uvicorn==0.54.0`). Run `pip-audit` in CI or a provisioned environment before any production deployment.
+- **Unauthenticated Rejection (`401`):** Every `/api/v1/household/*`, `/api/v1/impact/*`, `/api/v1/assistant/ask`, `/api/v1/auth/me`, and `/api/v1/auth/logout-all` route rejects requests without a valid `Bearer` access JWT.
+- **Cross-User IDOR Isolation (`404` non-disclosing):** User B receives `404` (`household_not_found`, `member_not_found`, `observation_not_found`, `impact_event_not_found`) when reading, patching, deleting, or passing User A's `household_id` to `/api/v1/impact/events` or `/api/v1/assistant/ask`.
+- **Cross-User Idempotency Key Isolation:** User A and User B can both record `/api/v1/impact/events` with the identical `idempotency_key` independently (`uq_impact_events_owner_idempotency` scoped by `owner_user_id`), verified on both SQLite and live PostgreSQL 16.
+- **Legacy Unowned Data Quarantine:** Rows with `owner_user_id = NULL` (simulated pre-Stage-1B records) are excluded from every authenticated user's profile list, lookup, and impact receipts/rhythm responses.
+- **Refresh Rotation, Reuse Detection & Global Revocation:** `/auth/refresh` rotates tokens cleanly; replaying an already-rotated token triggers `401 refresh_token_reused` and revokes the entire `family_id`. `/auth/logout-all` and `/auth/password-reset/confirm` increment `users.token_version`, immediately invalidating active access JWTs as well as refresh sessions.
+- **CSRF & Origin Validation:** Cookie-based `/auth/refresh` and `/auth/logout` reject mismatched/missing `X-CSRF-Token` (`403 csrf_validation_failed`) or untrusted `Origin`/`Referer` (`403 csrf_origin_mismatch`).
+- **Brute-Force & Quota Protection:** Consecutive invalid logins trigger `423 account_locked`; exceeding `/auth/*` rate limits returns `429 rate_limit_exceeded`; Ask Aira enforces per-user minute (`429 assistant_rate_limited`) and daily (`429 assistant_quota_exceeded`) limits; verified-email-for-writes blocks unverified writes (`403 email_verification_required`) when `AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES=true`.
+- **Production Fail-Closed Matrix:** `AIRA_ENV="production"` without `AIRA_JWT_SECRET` omits `/auth`, `/household`, `/impact` (`404`); with `AIRA_JWT_SECRET` (>=32 chars) mounts them cleanly while `FailClosedRateLimiter` rejects quota/rate-limited routes (`503 rate_limiter_unavailable`) until Redis (`AIRA_REDIS_URL`) is provisioned, and Ask Aira still requires `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"` + `X-Aira-Gateway-Token` to enable Gemini calls.
+- **Frontend Auth & Session Clearing:** `src/services/__tests__/auth.test.ts` verifies `401` single-flight refresh retry, no refresh loops on `/auth/login`, auth clearing on refresh failure, CSRF header injection on `auth/logout`, and fail-closed `403`/`503`/`429` error helpers. `AiraContext.tsx` clears all cached household/impact/assistant data on logout or user switch.
 
 ---
 
-## 5. Release Verification Checklist
+## 4. Commercial Readiness & Remaining Prerequisites Before Public Launch
 
-Run and verify all checks in a clean Linux/Ubuntu environment before tagging a release:
+Even after Stage 1A + Stage 1B, **do NOT open Aira to commercial multi-user public traffic** until all operational, legal, licensing, and engineering prerequisites below are implemented and verified:
 
-- [x] **Environment & Secrets Audit:** `.env` gitignored; `AIRA_ASSISTANT_GATEWAY_TOKEN` and provider keys absent from `src/` and `dist/` (0 leaked secrets in Phase 9 `dist/` scan); `.env.example` aligned (`GEMINI_API_KEY=""`, `VITE_*` present, unused `APP_URL` removed).
-- [x] **Backend Test Suite:** `cd backend && .venv/bin/pytest -v` — **179 passed**, 0 failed, 0 skipped (Phase 9 commit `0a41390`).
-- [x] **Frontend Typecheck / Lint:** `npm run lint` (`tsc --noEmit`) — **0 errors** (Phase 9 commit `0a41390`).
-- [x] **Frontend Service & Contract Tests:** `./node_modules/.bin/tsx --test src/services/__tests__/*.test.ts` — **15 passed**, 0 failed (Phase 9 commit `0a41390`).
-- [x] **Frontend Production Build:** `npm run build` (`vite build` + `copy-unbundled-src-assets` into `dist/`) — **passed** cleanly (Phase 9 commit `0a41390`).
-- [x] **Frontend Dependency Audit:** `npm audit --omit=dev` — **0 vulnerabilities** (Phase 9 commit `0a41390`).
-- [ ] **Python Dependency Audit (`pip-audit`):** Install and run `pip-audit` against `backend/requirements.txt` (`pip-audit` was not installed in `.venv` during Phase 9).
-- [ ] **Production Fail-Closed Smoke Test & Auth Prerequisites:** Complete Section 3 prerequisites (auth, per-household ownership ACLs, distributed gateway rate limits/quotas, managed DB) before any public multi-user production deployment.
+1. **Transactional Email Delivery Provider:** `MetadataOnlyEmailProvider` (`backend/app/services/email.py`) intentionally logs delivery metadata only and does **not** send real verification or password-reset emails. Implement and test a real transactional adapter (e.g., Postmark, AWS SES, Resend, or TLS-authenticated SMTP) and enable `AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES=true` in production.
+2. **External Data Commercial Licensing & Attribution Verification (Workstream 2):**
+   - **Open-Meteo:** Free Open-Meteo endpoints forbid commercial SaaS use without a paid Open-Meteo Commercial API license or self-hosted open-data infrastructure (and Open-Meteo code is AGPLv3—verify licensing/SLA compliance before charging users or monetizing traffic).
+   - **OpenAQ v3:** Filter/enforce `commercialUseAllowed` license checks per source or obtain commercial permission before displaying restricted station feeds in a commercial product.
+   - **data.gov.in CPCB Feed:** Retain required Government Open Data License (`GODL-India`) attribution, monitor API stability, and complete Workstream 2 multi-provider reliability/historical-hourly ingestion so Indian NAQI `coverage_verified` gaps are solved responsibly.
+3. **Secret Management & JWT Rotation Runbook:**
+   - Provision `AIRA_JWT_SECRET`, `AIRA_ASSISTANT_GATEWAY_TOKEN`, `GEMINI_API_KEY`, `DATA_GOV_IN_API_KEY`, and `OPENAQ_API_KEY` from a secrets manager (AWS Secrets Manager / GCP Secret Manager / Vault) — never `.env` files baked into Docker images.
+   - Document and drill emergency key rotation (rotating `AIRA_JWT_SECRET` + forcing session invalidation, revoking leaked upstream API keys, and setting billing caps on Gemini API).
+4. **Database Backups, PITR & Multi-AZ Persistence:**
+   - Provision managed PostgreSQL 16+ with TLS (`sslmode=verify-full`), automated encrypted daily snapshots + Point-in-Time Recovery (PITR), and a tested restore drill.
+   - Provision Redis 7+ with ACL password, TLS (`rediss://`), and high-availability failover for rate limits/quotas.
+5. **Data Retention, Deletion & Privacy Compliance (DPDP Act 2023 / GDPR):**
+   - Add automated retention purging for expired `auth_sessions` / `auth_verification_tokens`, full account deletion (`DELETE /api/v1/auth/me` or equivalent self-service deletion cascade verification covering `household_profiles` + `impact_events`), an operator audit script for legacy quarantined `owner_user_id=NULL` rows (`LEGACY_UNOWNED_DATA_POLICY`), and formal legal review of the Privacy Policy, Terms of Service, and non-medical liability disclaimers.
+6. **Product Completion (Workstreams 2–5):**
+   - Replace demo-only `NeighbourhoodCirclePage` metrics and `IndoorAirCoachPage` simulated room nodes (Workstreams 3–4) before commercial launch or keep them behind explicit non-production/demo flags, and add observability (structured log shipping, latency/error alerting, synthetic probes).
+
+---
+
+## 5. Release Verification Status (Pre-CI Staging / Stage 1B)
+
+CI runs automatically across 4 jobs in [.github/workflows/ci.yml](../.github/workflows/ci.yml) (`backend-postgres` on `postgres:16-alpine` + `redis:7-alpine`, `backend-sqlite`, `frontend`, and `security-audits`). Record the exact latest post-push CI run & SHA in commit/release notes.

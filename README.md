@@ -2,13 +2,14 @@
 
 A calm, botanical-minimalist web companion that helps households interpret local air quality data and plan practical daily adjustments across home, commute, and outdoor activity windows.
 
-> **Release Readiness Status:** Aira is ready for local development and single-workspace evaluation, and is **NOT ready for public multi-user production deployment yet** while authentication and per-household ownership ACLs are absent. In `AIRA_ENV="production"`, unauthenticated household and impact routes fail closed (`404`/`503`) and Ask Aira Gemini access defaults to `disabled` (`503`). See [docs/release_readiness.md](docs/release_readiness.md).
+> **Release Readiness Status:** Aira now includes **Stage 1A (PostgreSQL 16+ / Alembic / Redis distributed rate limiting / CI)** and **Stage 1B (multi-user email+password authentication, rotating refresh sessions, and per-user `owner_user_id` isolation)**. Authenticated routes fail closed (`404`/`503`) in `AIRA_ENV="production"` unless `AIRA_JWT_SECRET` (`>=32` chars) is configured, and Ask Aira also defaults to `AIRA_GEMINI_PUBLIC_ACCESS_MODE="disabled"` (`503`) in production. **Aira is still NOT ready for public commercial launch** until transactional email delivery SaaS, commercial external-data licensing (Open-Meteo/OpenAQ/`data.gov.in`), managed Postgres PITR backups, secret rotation, and privacy/legal readiness are completed. See [docs/release_readiness.md](docs/release_readiness.md).
 
 ## Documentation Map
 
-- [docs/architecture.md](docs/architecture.md) — End-to-end frontend/backend architecture, caching, SQLite migrations, Phase 2–7 engines, and demo-only boundaries.
-- [docs/api_reference.md](docs/api_reference.md) — Complete `/api/v1/*` endpoint reference, schemas, error envelopes, and production fail-closed behavior.
-- [docs/release_readiness.md](docs/release_readiness.md) — Environment variables, secret-handling rules, production guardrails, and release verification checklist.
+- [docs/architecture.md](docs/architecture.md) — End-to-end frontend/backend architecture, Stage 1A/1B auth & ownership boundaries, caching, migrations, Phase 2–7 engines, and demo-only boundaries.
+- [docs/database_migrations.md](docs/database_migrations.md) — Alembic migration workflow, PostgreSQL 16+ vs. SQLite compatibility, and legacy unowned-row quarantine policy.
+- [docs/api_reference.md](docs/api_reference.md) — Complete `/api/v1/*` endpoint reference (including `/api/v1/auth/*`), schemas, error envelopes, and production fail-closed behavior.
+- [docs/release_readiness.md](docs/release_readiness.md) — Environment variables, secret-handling rules, Stage 1B security test matrix, commercial safeguards, and release verification checklist.
 - [backend/docs/phase7_impact_api_contract.md](backend/docs/phase7_impact_api_contract.md) — Frozen Phase 7 (`phase7-v1`) Impact Tracking API contract and emission-factor tables.
 
 ## Ubuntu / Linux Setup & Development Workflows
@@ -28,21 +29,28 @@ cp .env.example .env
 
 Key environment variables (full reference in [docs/release_readiness.md](docs/release_readiness.md)):
 
-- **Backend (`backend/app/core/config.py`, prefix `AIRA_`):** `AIRA_ENV` (`development` | `test` | `production`), `AIRA_LOG_LEVEL`, `AIRA_CORS_ORIGINS` (never `*`), `AIRA_DATABASE_URL` (default `sqlite:///./data/aira.db`), `AIRA_PROVIDER_TIMEOUT_SECONDS`, `AIRA_GEOCODE_CACHE_TTL_SECONDS`, `AIRA_OBSERVATION_CACHE_TTL_SECONDS`, `AIRA_FORECAST_CACHE_TTL_SECONDS`, `AIRA_OBSERVATION_STALE_MINUTES`, `AIRA_FORECAST_STALE_MINUTES`, `AIRA_INDOOR_OBSERVATION_STALE_MINUTES`, `AIRA_INDOOR_FUTURE_CLOCK_SKEW_MINUTES`, `AIRA_ENABLE_UNAUTHENTICATED_HOUSEHOLD_API`, `AIRA_ENABLE_UNAUTHENTICATED_IMPACT_API`, `AIRA_GEMINI_MODEL`, `AIRA_GEMINI_TIMEOUT_SECONDS`, `AIRA_GEMINI_MAX_OUTPUT_TOKENS`, `AIRA_GEMINI_PUBLIC_ACCESS_MODE`, `AIRA_ASSISTANT_GATEWAY_TOKEN`.
+- **Backend (`backend/app/core/config.py`, prefix `AIRA_`):** `AIRA_ENV` (`development` | `test` | `production`), `AIRA_LOG_LEVEL`, `AIRA_CORS_ORIGINS` (never `*`), `AIRA_DATABASE_URL` (default `sqlite:///./data/aira.db`), `AIRA_REDIS_URL`, `AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED`, `AIRA_RATE_LIMIT_BACKEND`, Stage 1B auth & quota settings (`AIRA_JWT_SECRET`, `AIRA_ACCESS_TOKEN_TTL_MINUTES`, `AIRA_REFRESH_TOKEN_TTL_DAYS`, `AIRA_AUTH_COOKIE_SECURE`, `AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES`, `AIRA_LOGIN_MAX_FAILED_ATTEMPTS`, `AIRA_LOGIN_LOCKOUT_MINUTES`, `AIRA_AUTH_RATE_LIMIT_PER_MINUTE`, `AIRA_ASSISTANT_USER_RATE_LIMIT_PER_MINUTE`, `AIRA_ASSISTANT_USER_DAILY_QUOTA`), `AIRA_PROVIDER_TIMEOUT_SECONDS`, `AIRA_GEOCODE_CACHE_TTL_SECONDS`, `AIRA_OBSERVATION_CACHE_TTL_SECONDS`, `AIRA_FORECAST_CACHE_TTL_SECONDS`, `AIRA_OBSERVATION_STALE_MINUTES`, `AIRA_FORECAST_STALE_MINUTES`, `AIRA_INDOOR_OBSERVATION_STALE_MINUTES`, `AIRA_INDOOR_FUTURE_CLOCK_SKEW_MINUTES`, `AIRA_ENABLE_UNAUTHENTICATED_HOUSEHOLD_API`, `AIRA_ENABLE_UNAUTHENTICATED_IMPACT_API`, `AIRA_GEMINI_MODEL`, `AIRA_GEMINI_TIMEOUT_SECONDS`, `AIRA_GEMINI_MAX_OUTPUT_TOKENS`, `AIRA_GEMINI_PUBLIC_ACCESS_MODE`, `AIRA_ASSISTANT_GATEWAY_TOKEN`.
 - **Server-only provider keys (unprefixed aliases):** `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `GEMINI_API_KEY`.
 - **Frontend (`src/services/apiClient.ts`):** `VITE_API_BASE_URL` (default `http://localhost:8000`), `VITE_AIRA_DATA_MODE` (`live` | `demo`, default `live`).
-- **Secret handling:** Never put `GEMINI_API_KEY`, `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, or `AIRA_ASSISTANT_GATEWAY_TOKEN` in `src/` or any `VITE_*` variable. `.env.example` defaults `GEMINI_API_KEY=""` so unconfigured local runs safely enter `deterministic_fallback` without rejected live Gemini API calls.
+- **Secret handling:** Never put `AIRA_JWT_SECRET`, `GEMINI_API_KEY`, `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, or `AIRA_ASSISTANT_GATEWAY_TOKEN` in `src/` or any `VITE_*` variable. `.env.example` defaults `GEMINI_API_KEY=""` so unconfigured local runs safely enter `deterministic_fallback` without rejected live Gemini API calls.
 
-### 2. Backend (Python + FastAPI)
+### 2. Backend (Python + FastAPI + Alembic)
 
-SQLite tables and schema migrations (`2026.05.1` and `2026.07.1` in `schema_migrations`) are applied automatically during FastAPI lifespan startup (`init_db()`).
+In `development`/`test`, SQLite tables and migrations are initialized automatically during FastAPI lifespan startup (`init_db()`), or manually with Alembic (`cd backend && alembic upgrade head`). In `production`, `init_db()` is intentionally skipped and `alembic upgrade head` must run against PostgreSQL 16+ prior to starting workers (see [docs/database_migrations.md](docs/database_migrations.md)).
 
 ```bash
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
+```
+
+Multi-service local container stack (`postgres:16-alpine`, `redis:7-alpine`, `alembic upgrade head` init, backend API):
+
+```bash
+docker compose up --build
 ```
 
 Run backend tests:
@@ -115,7 +123,11 @@ npm run build
 #### Phase 8 Frontend / Backend Integration & Phase 9 Hardening
 - **Typed API client & strict `live` vs `demo` separation:** Integrates React screens with `/api/v1/environmental/snapshot`, `/api/v1/air-quality/interpretation`, `/api/v1/recommendations`, `/api/v1/household/*`, `/api/v1/assistant/ask`, and the frozen `/api/v1/impact/*` contract via `VITE_API_BASE_URL` (default `http://localhost:8000`) and a clean `Live` / `Demo` switcher (`VITE_AIRA_DATA_MODE` / UI toggle).
 - **Zero silent mock fallbacks & provenance fidelity:** In `live` mode, network errors, `insufficient_data` Indian CPCB NAQI states, `stale` feeds, and `production`-disabled (`404`/`503`) endpoints surface explicit UI states instead of silently falling back to sample figures. Open-Meteo forecasts (`is_indian_naqi: false`), raw ground pollutants, tri-state `true`/`false`/`null` household settings, `gemini_grounded` vs `deterministic_fallback` assistant responses, and simulated demo-only surfaces (routine comparison templates, simulated sensor nodes, and community circle stats) remain clearly distinguished, with zero secrets exposed in browser bundles.
-- **Hardening & concurrency safety (Phase 9):** `assistant.py` fails closed (`503 assistant_disabled_in_production`) whenever `app.state.settings` is missing or `env` is outside `("development", "test")` (matching `household.py` and `impact.py`); `AiraContext` guards live fetches with monotonic request sequence counters invalidated on `dataMode` switches; `readStorageSafe()` validates `localStorage` JSON shapes before hydration. Verified across **179** backend `pytest` tests, **15** frontend `tsx` tests, `npm run lint` (`0` errors), `npm run build`, and `npm audit --omit=dev` (`0` vulnerabilities).
+- **Hardening & concurrency safety (Phase 9):** `assistant.py` fails closed (`503 assistant_disabled_in_production`) whenever `app.state.settings` is missing or `env` is outside `("development", "test")`; `AiraContext` guards live fetches with monotonic request sequence counters invalidated on `dataMode` switches and auth user changes; `readStorageSafe()` validates `localStorage` JSON shapes before hydration.
+
+#### Production Foundation (Stage 1A + Stage 1B)
+- **Stage 1A (Infrastructure Foundation):** PostgreSQL 16+ compatibility (`confirmed_completed IS TRUE`, connection pool tuning `pool_size=10`, `max_overflow=20`, `pool_recycle=1800`), Alembic revisions (`backend/alembic/versions/20260507_0001` baseline), `production` lifespan skipping `create_all()`, `RedisRateLimiter` (`AIRA_REDIS_URL`) with production rejection of memory rate limiting, `docker-compose.yml` + `backend/Dockerfile`, and 4-job GitHub Actions CI (`PostgreSQL 16 + Redis 7`, `SQLite`, `Frontend`, `Dependency & Secret Audits`).
+- **Stage 1B (Authentication & Per-User Ownership):** `/api/v1/auth/*` endpoints with Argon2id hashing (`pwdlib`), short-lived HS256 `Bearer` access tokens (`PyJWT`, held strictly in frontend memory) + rotating SHA-256 `HttpOnly` refresh cookies (`family_id` reuse revocation) + double-submit `X-CSRF-Token` / `Origin` checks, account lockout, brute-force rate limiting, Alembic revision `20261128_0002` (`users`, `auth_sessions`, `auth_verification_tokens`, `owner_user_id` scoping with non-disclosing `404` on cross-owner access and quarantined `owner_user_id=NULL` legacy rows), per-user Ask Aira minute/daily quotas (`429`), and frontend `AuthContext` + `AuthAccountPanel` integration.
 
 ## Implemented Screens
 

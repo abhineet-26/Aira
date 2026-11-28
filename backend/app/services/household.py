@@ -118,17 +118,29 @@ class HouseholdService:
         self,
         session: Session,
         payload: HouseholdCreateRequest,
+        *,
+        owner_user_id: str,
     ) -> HouseholdProfileRecord:
-        record = self._repository.create_household(session, payload)
-        logger.info("Created household profile id=%s", record.id)
+        record = self._repository.create_household(
+            session,
+            payload,
+            owner_user_id=owner_user_id,
+        )
+        logger.info("Created household profile id=%s owner_user_id=%s", record.id, owner_user_id)
         return record
 
     def get_household(
         self,
         session: Session,
         household_id: str,
+        *,
+        owner_user_id: str,
     ) -> HouseholdProfileRecord:
-        record = self._repository.get_household(session, household_id)
+        record = self._repository.get_household(
+            session,
+            household_id,
+            owner_user_id=owner_user_id,
+        )
         if record is None:
             raise _household_not_found(household_id)
         logger.info(
@@ -143,10 +155,16 @@ class HouseholdService:
         self,
         session: Session,
         *,
+        owner_user_id: str,
         limit: int = 50,
         offset: int = 0,
     ) -> list[HouseholdProfileRecord]:
-        records = self._repository.list_households(session, limit=limit, offset=offset)
+        records = self._repository.list_households(
+            session,
+            owner_user_id=owner_user_id,
+            limit=limit,
+            offset=offset,
+        )
         logger.info("Listed household profiles count=%d", len(records))
         return records
 
@@ -155,8 +173,15 @@ class HouseholdService:
         session: Session,
         household_id: str,
         patch: HouseholdPatchRequest,
+        *,
+        owner_user_id: str,
     ) -> HouseholdProfileRecord:
-        record = self._repository.update_household(session, household_id, patch)
+        record = self._repository.update_household(
+            session,
+            household_id,
+            patch,
+            owner_user_id=owner_user_id,
+        )
         if record is None:
             raise _household_not_found(household_id)
         logger.info(
@@ -166,8 +191,18 @@ class HouseholdService:
         )
         return record
 
-    def delete_household(self, session: Session, household_id: str) -> None:
-        deleted = self._repository.delete_household(session, household_id)
+    def delete_household(
+        self,
+        session: Session,
+        household_id: str,
+        *,
+        owner_user_id: str,
+    ) -> None:
+        deleted = self._repository.delete_household(
+            session,
+            household_id,
+            owner_user_id=owner_user_id,
+        )
         if not deleted:
             raise _household_not_found(household_id)
         logger.info("Deleted household profile id=%s", household_id)
@@ -177,8 +212,15 @@ class HouseholdService:
         session: Session,
         household_id: str,
         payload: HouseholdMemberCreateRequest,
+        *,
+        owner_user_id: str,
     ) -> HouseholdMemberRecord:
-        member = self._repository.add_member(session, household_id, payload)
+        member = self._repository.add_member(
+            session,
+            household_id,
+            payload,
+            owner_user_id=owner_user_id,
+        )
         if member is None:
             raise _household_not_found(household_id)
         logger.info(
@@ -193,10 +235,24 @@ class HouseholdService:
         session: Session,
         household_id: str,
         member_id: str,
+        *,
+        owner_user_id: str,
     ) -> None:
-        if self._repository.get_household(session, household_id) is None:
+        if (
+            self._repository.get_household(
+                session,
+                household_id,
+                owner_user_id=owner_user_id,
+            )
+            is None
+        ):
             raise _household_not_found(household_id)
-        deleted = self._repository.delete_member(session, household_id, member_id)
+        deleted = self._repository.delete_member(
+            session,
+            household_id,
+            member_id,
+            owner_user_id=owner_user_id,
+        )
         if not deleted:
             raise AppError(
                 code="member_not_found",
@@ -214,8 +270,15 @@ class HouseholdService:
         session: Session,
         household_id: str,
         payload: IndoorObservationCreateRequest,
+        *,
+        owner_user_id: str,
     ) -> IndoorObservationRecord:
-        observation = self._repository.add_indoor_observation(session, household_id, payload)
+        observation = self._repository.add_indoor_observation(
+            session,
+            household_id,
+            payload,
+            owner_user_id=owner_user_id,
+        )
         if observation is None:
             raise _household_not_found(household_id)
         logger.info(
@@ -230,12 +293,14 @@ class HouseholdService:
         session: Session,
         household_id: str,
         *,
+        owner_user_id: str,
         limit: int = 50,
         offset: int = 0,
     ) -> list[IndoorObservationRecord]:
         observations = self._repository.list_indoor_observations(
             session,
             household_id,
+            owner_user_id=owner_user_id,
             limit=limit,
             offset=offset,
         )
@@ -253,13 +318,23 @@ class HouseholdService:
         session: Session,
         household_id: str,
         observation_id: str,
+        *,
+        owner_user_id: str,
     ) -> None:
-        if self._repository.get_household(session, household_id) is None:
+        if (
+            self._repository.get_household(
+                session,
+                household_id,
+                owner_user_id=owner_user_id,
+            )
+            is None
+        ):
             raise _household_not_found(household_id)
         deleted = self._repository.delete_indoor_observation(
             session,
             household_id,
             observation_id,
+            owner_user_id=owner_user_id,
         )
         if not deleted:
             raise AppError(

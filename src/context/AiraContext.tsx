@@ -15,8 +15,10 @@ import {
   ImpactEventFormDraft,
   LiveRecommendationsView,
 } from '../services/adapters';
+import { useAuth } from './AuthContext';
 import {
   AiraApiError,
+  clearUserScopedBrowserCaches,
   defaultApiClient,
   persistDataMode,
   readStoredHouseholdId,
@@ -148,6 +150,9 @@ interface AiraContextValue {
 const AiraContext = createContext<AiraContextValue | null>(null);
 
 export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user: authUser, authStatus } = useAuth();
+  const authUserId = authUser?.id ?? null;
+
   const [activeRoute, setActiveRoute] = useState<AppRoute>('today');
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [dataMode, setDataModeState] = useState<DataMode>(() => resolveInitialDataMode());
@@ -229,12 +234,39 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
   liveHouseholdRef.current = liveHousehold;
   const dataModeRef = useRef<DataMode>(dataMode);
   dataModeRef.current = dataMode;
+  const authUserIdRef = useRef<string | null>(authUserId);
+  const prevAuthUserIdRef = useRef<string | null>(authUserId);
+  authUserIdRef.current = authUserId;
 
   // Monotonic request sequence counters prevent out-of-order async responses from overwriting newer state.
   const householdReqSeqRef = useRef<number>(0);
   const envReqSeqRef = useRef<number>(0);
   const recReqSeqRef = useRef<number>(0);
   const impactReqSeqRef = useRef<number>(0);
+
+  // Immediately clear user-scoped state & invalidate in-flight requests whenever authenticated account changes.
+  useEffect(() => {
+    if (prevAuthUserIdRef.current === authUserId) {
+      return;
+    }
+    prevAuthUserIdRef.current = authUserId;
+    householdReqSeqRef.current += 1;
+    envReqSeqRef.current += 1;
+    recReqSeqRef.current += 1;
+    impactReqSeqRef.current += 1;
+    clearUserScopedBrowserCaches();
+    setBackendHousehold(null);
+    setLiveHousehold(createEmptyLiveHouseholdDraft());
+    setHouseholdSyncStatus('idle');
+    setHouseholdSyncError(null);
+    setLiveImpactReceipts(null);
+    setLiveImpactRhythm(null);
+    setImpactError(null);
+    setImpactStatus('idle');
+    setImpactDisabledInProduction(false);
+    setLiveRecommendations(null);
+    setRecStatus('idle');
+  }, [authUserId]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -300,12 +332,21 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [dataMode, demoHousehold.location]);
 
-  // Hydrate persisted backend household profile in live mode
+  // Hydrate persisted backend household profile in live mode when authenticated
   const refreshHousehold = useCallback(async () => {
     if (dataMode !== 'live') return;
+    if (authStatus !== 'authenticated' || !authUserId) {
+      setBackendHousehold(null);
+      setHouseholdSyncStatus(authStatus === 'unavailable' ? 'disabled_in_production' : 'idle');
+      setHouseholdSyncError(null);
+      return;
+    }
     const reqId = ++householdReqSeqRef.current;
+    const expectedUserId = authUserId;
     const isStale = () =>
-      reqId !== householdReqSeqRef.current || dataModeRef.current !== 'live';
+      reqId !== householdReqSeqRef.current ||
+      dataModeRef.current !== 'live' ||
+      authUserIdRef.current !== expectedUserId;
 
     setHouseholdSyncStatus('loading');
     setHouseholdSyncError(null);
@@ -324,8 +365,8 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setHouseholdSyncError(err.message);
             return;
           }
-          if (err instanceof AiraApiError && err.isNotFound) {
-            // Stored profile was deleted or missing — clear stale ID and list profiles
+          if (err instanceof AiraApiError && (err.isNotFound || err.isUnauthorized)) {
+            // Stored profile was deleted or belongs to a different account — clear stale ID
             writeStoredHouseholdId(null);
           } else {
             throw err;
@@ -367,13 +408,13 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
       }
     }
-  }, [dataMode]);
+  }, [dataMode, authStatus, authUserId]);
 
   useEffect(() => {
     if (dataMode === 'live') {
       void refreshHousehold();
     }
-  }, [dataMode, refreshHousehold]);
+  }, [dataMode, authStatus, authUserId, refreshHousehold]);
 
   // Fetch live environmental snapshot + interpretation whenever location changes in live mode
   const refreshLiveEnvironmental = useCallback(
@@ -383,8 +424,11 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!targetLoc) return;
 
       const reqId = ++envReqSeqRef.current;
+      const expectedUserId = authUserIdRef.current;
       const isStale = () =>
-        reqId !== envReqSeqRef.current || dataModeRef.current !== 'live';
+        reqId !== envReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
 
       setEnvStatus('loading');
       setEnvError(null);
@@ -423,8 +467,11 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!targetLoc) return;
 
     const reqId = ++recReqSeqRef.current;
+    const expectedUserId = authUserIdRef.current;
     const isStale = () =>
-      reqId !== recReqSeqRef.current || dataModeRef.current !== 'live';
+      reqId !== recReqSeqRef.current ||
+      dataModeRef.current !== 'live' ||
+      authUserIdRef.current !== expectedUserId;
 
     setRecStatus('loading');
     setRecError(null);
@@ -486,6 +533,10 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
       candidate: HouseholdProfile,
       { createIfMissing }: { createIfMissing: boolean }
     ): Promise<boolean> => {
+      if (authStatus !== 'authenticated') {
+        setHouseholdSyncError('Sign in to persist your household profile.');
+        return false;
+      }
       const currentServer = backendHouseholdRef.current;
 
       if (currentServer) {
@@ -591,7 +642,7 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return persistProfileToServer(target, { createIfMissing: true });
     },
-    [dataMode, persistProfileToServer]
+    [dataMode, authStatus, persistProfileToServer]
   );
 
   const addHouseholdMember = useCallback(
@@ -757,9 +808,19 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshImpact = useCallback(
     async (periodOverride?: BackendReceiptPeriod) => {
       if (dataMode !== 'live') return;
+      if (authStatus !== 'authenticated' || !authUserId) {
+        setLiveImpactReceipts(null);
+        setLiveImpactRhythm(null);
+        setImpactStatus('idle');
+        setImpactError(null);
+        return;
+      }
       const reqId = ++impactReqSeqRef.current;
+      const expectedUserId = authUserId;
       const isStale = () =>
-        reqId !== impactReqSeqRef.current || dataModeRef.current !== 'live';
+        reqId !== impactReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
 
       const targetPeriod = periodOverride ?? impactPeriod;
       const tz =
@@ -808,19 +869,23 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     },
-    [dataMode, impactPeriod, liveEnv?.resolvedLocation?.timezone]
+    [dataMode, authStatus, authUserId, impactPeriod, liveEnv?.resolvedLocation?.timezone]
   );
 
   useEffect(() => {
     if (dataMode === 'live') {
       void refreshImpact();
     }
-  }, [dataMode, impactPeriod, backendHousehold?.id, refreshImpact]);
+  }, [dataMode, authStatus, authUserId, impactPeriod, backendHousehold?.id, refreshImpact]);
 
   const logConfirmedImpactEvent = useCallback(
     async (draft: ImpactEventFormDraft): Promise<boolean> => {
       if (dataMode !== 'live') {
         showToast('Switch to Live API mode to record confirmed impact events.');
+        return false;
+      }
+      if (authStatus !== 'authenticated') {
+        showToast('Sign in under Profile & Settings to record confirmed impact events.');
         return false;
       }
       try {

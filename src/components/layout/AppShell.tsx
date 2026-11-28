@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ASSETS } from '../../data/mockData';
 import { useAira } from '../../context/AiraContext';
+import { useAuth } from '../../context/AuthContext';
 import { AppRoute } from '../../types/aira';
 import { AiraLogo } from '../common/AiraLogo';
 import { BotanicalImage } from '../common/BotanicalImage';
@@ -48,6 +49,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     toastMessage,
     dismissToast,
   } = useAira();
+  const { user, authStatus } = useAuth();
 
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
@@ -247,7 +249,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       activeRoute === 'settings-profile' ? 'text-on-primary' : 'text-on-surface'
                     }`}
                   >
-                    {household.primaryUserName}
+                    {dataMode === 'live'
+                      ? user?.display_name ??
+                        (authStatus === 'loading' ? 'Checking session...' : 'Sign In Required')
+                      : household.primaryUserName}
                   </span>
                   <span
                     className={`font-label-sm text-label-sm truncate ${
@@ -256,7 +261,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         : 'text-on-surface-variant'
                     }`}
                   >
-                    Profile &amp; Settings
+                    {dataMode === 'live' && authStatus !== 'authenticated'
+                      ? 'Account & Settings'
+                      : 'Profile & Settings'}
                   </span>
                 </div>
               </div>

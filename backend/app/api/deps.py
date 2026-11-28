@@ -1,0 +1,181 @@
+from datetime import datetime, timezone
+
+from fastapi import Depends, Request, status
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.core.rate_limit import RateLimitBackend, build_rate_limiter
+from app.core.security import decode_access_token, resolve_jwt_secret
+from app.db.models import UserRecord
+from app.db.session import get_db
+from app.repositories.auth import AuthRepository
+from app.services.email import EmailProvider, MetadataOnlyEmailProvider
+
+_ALLOWED_ENVS = ("development", "test", "production")
+_AUTH_REPO = AuthRepository()
+
+
+def require_configured_settings(request: Request) -> Settings:
+    """Fail closed when application settings are absent or unrecognized."""
+    settings = getattr(request.app.state, "settings", None)
+    env = getattr(settings, "env", None)
+    if settings is None or env not in _ALLOWED_ENVS:
+        raise AppError(
+            code="service_not_configured",
+            message="Application settings are unavailable or unconfigured.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    return settings
+
+
+def require_auth_configured(request: Request) -> Settings:
+    """Fail closed if settings are missing or production JWT secrets are unconfigured."""
+    settings = require_configured_settings(request)
+    if not settings.is_auth_configured:
+        raise AppError(
+            code="auth_disabled_in_production",
+            message=(
+                "Authentication is disabled in production until AIRA_JWT_SECRET (>=32 chars) "
+                "is configured."
+            ),
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    return settings
+
+
+def get_rate_limiter(request: Request) -> RateLimitBackend:
+    limiter = getattr(request.app.state, "rate_limiter", None)
+    if limiter is not None:
+        return limiter
+    settings = require_configured_settings(request)
+    built = build_rate_limiter(settings)
+    request.app.state.rate_limiter = built
+    return built
+
+
+def get_email_provider(request: Request) -> EmailProvider:
+    provider = getattr(request.app.state, "email_provider", None)
+    if provider is not None:
+        return provider
+    return MetadataOnlyEmailProvider()
+
+
+def extract_client_key(request: Request) -> str:
+    client = request.client
+    host = client.host if client and client.host else "unknown"
+    return host
+
+
+def enforce_auth_rate_limit(request: Request) -> None:
+    settings = require_auth_configured(request)
+    limiter = get_rate_limiter(request)
+    client_ip = extract_client_key(request)
+    decision = limiter.check_and_increment(
+        key=f"auth:{request.url.path}:{client_ip}",
+        limit=settings.auth_rate_limit_per_minute,
+        window_seconds=60,
+    )
+    if not decision.allowed:
+        raise AppError(
+            code="rate_limit_exceeded",
+            message="Too many authentication requests. Please wait before trying again.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            details={"retry_after_seconds": decision.retry_after_seconds},
+        )
+
+
+def _extract_bearer_token(request: Request) -> str:
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    if not auth_header:
+        raise AppError(
+            code="authentication_required",
+            message="Authentication credentials are required.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    scheme, _, token = auth_header.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise AppError(
+            code="authentication_required",
+            message="Valid Bearer authorization header is required.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    return token.strip()
+
+
+def get_current_user(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> UserRecord:
+    """Resolve and validate the authenticated active user from Bearer access JWT."""
+    settings = require_auth_configured(request)
+    secret = resolve_jwt_secret(settings, request.app.state)
+    token = _extract_bearer_token(request)
+    payload = decode_access_token(
+        token=token,
+        secret=secret,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    user_id = str(payload["sub"])
+    try:
+        token_version = int(payload["tv"])
+    except (TypeError, ValueError) as exc:
+        raise AppError(
+            code="invalid_or_expired_token",
+            message="Authentication token is invalid.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        ) from exc
+
+    user = _AUTH_REPO.get_user_by_id(db, user_id)
+    if user is None or not user.is_active or user.token_version != token_version:
+        raise AppError(
+            code="invalid_or_expired_token",
+            message="Session is no longer valid. Please sign in again.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    if settings.require_verified_email_for_writes and request.method in {
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+    } and not user.is_verified:
+        raise AppError(
+            code="email_verification_required",
+            message="Please verify your email address before modifying account data.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    return user
+
+
+def enforce_assistant_user_quota(request: Request, user: UserRecord) -> None:
+    """Enforce authenticated per-user minute rate and daily spending quotas for Ask Aira."""
+    settings = require_configured_settings(request)
+    limiter = get_rate_limiter(request)
+
+    minute_decision = limiter.check_and_increment(
+        key=f"assistant:min:{user.id}",
+        limit=settings.assistant_user_rate_limit_per_minute,
+        window_seconds=60,
+    )
+    if not minute_decision.allowed:
+        raise AppError(
+            code="assistant_rate_limited",
+            message="Ask Aira per-minute rate limit exceeded. Please wait briefly.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            details={"retry_after_seconds": minute_decision.retry_after_seconds},
+        )
+
+    day_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    daily_decision = limiter.check_and_increment(
+        key=f"assistant:day:{user.id}:{day_key}",
+        limit=settings.assistant_user_daily_quota,
+        window_seconds=86400,
+    )
+    if not daily_decision.allowed:
+        raise AppError(
+            code="assistant_quota_exceeded",
+            message="Daily Ask Aira allowance reached for this account.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            details={"retry_after_seconds": daily_decision.retry_after_seconds},
+        )

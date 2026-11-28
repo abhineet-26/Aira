@@ -9,8 +9,11 @@ import httpx2
 import pytest
 
 from app.api.v1.assistant import router as assistant_router
+from app.api.v1.auth import router as auth_router
 from app.core.config import Settings
 from app.core.errors import AppError, register_exception_handlers
+from app.core.rate_limit import InMemoryRateLimiter
+from app.db.session import create_db_engine, create_session_factory, init_db
 from app.providers.base import (
     ProviderAuthError,
     ProviderError,
@@ -263,15 +266,34 @@ def _build_test_app(
 ) -> FastAPI:
     app = FastAPI()
     register_exception_handlers(app)
+    app.include_router(auth_router, prefix="/api/v1")
     app.include_router(assistant_router, prefix="/api/v1")
     app.state.environmental_service = env_service
+    resolved_settings = settings or Settings(env="test", database_url="sqlite:///:memory:", _env_file=None)
+    app.state.settings = resolved_settings
+    engine = create_db_engine(resolved_settings.database_url)
+    init_db(engine)
+    app.state.db_engine = engine
+    app.state.session_factory = create_session_factory(engine)
+    app.state.rate_limiter = InMemoryRateLimiter()
     if http_client is not None:
         app.state.http_client = http_client
-    if settings is not None:
-        app.state.settings = settings
     if assistant_service is not None:
         app.state.assistant_service = assistant_service
     return app
+
+
+def _register_bearer(client: TestClient, email: str = "ask-user@example.com") -> dict[str, str]:
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": "CorrectHorseBatteryStaple123!",
+            "display_name": "Ask User",
+        },
+    )
+    assert reg.status_code == 201, reg.text
+    return {"Authorization": f"Bearer {reg.json()['access_token']}"}
 
 
 def test_request_schema_validation_rules() -> None:
@@ -757,8 +779,10 @@ def test_http_route_ask_aira_success_and_fallback_and_errors(tmp_path) -> None:
                 settings=settings,
             )
             with TestClient(app) as client:
+                headers = _register_bearer(client, "ask-route-1@example.com")
                 resp = client.post(
                     "/api/v1/assistant/ask",
+                    headers=headers,
                     json={"query": "Should I run the purifier?", "location": "Delhi"},
                 )
                 assert resp.status_code == 200
@@ -780,8 +804,10 @@ def test_http_route_ask_aira_success_and_fallback_and_errors(tmp_path) -> None:
                 settings=settings,
             )
             with TestClient(app_err) as client:
+                headers = _register_bearer(client, "ask-route-2@example.com")
                 resp = client.post(
                     "/api/v1/assistant/ask",
+                    headers=headers,
                     json={"query": "Should I run the purifier?", "location": "Delhi"},
                 )
                 assert resp.status_code == 200
@@ -802,8 +828,10 @@ def test_http_route_ask_aira_success_and_fallback_and_errors(tmp_path) -> None:
     )
     app_404 = _build_test_app(env_service=not_found_env, settings=settings)
     with TestClient(app_404) as client:
+        headers = _register_bearer(client, "ask-route-3@example.com")
         r_404 = client.post(
             "/api/v1/assistant/ask",
+            headers=headers,
             json={"query": "Air quality?", "location": "NowhereCity"},
         )
         assert r_404.status_code == 404
@@ -811,6 +839,7 @@ def test_http_route_ask_aira_success_and_fallback_and_errors(tmp_path) -> None:
 
         r_422 = client.post(
             "/api/v1/assistant/ask",
+            headers=headers,
             json={"query": "   ", "location": "Delhi"},
         )
         assert r_422.status_code == 422
@@ -828,8 +857,10 @@ def test_http_route_ask_aira_success_and_fallback_and_errors(tmp_path) -> None:
     full_app = create_app(settings=unconfigured_settings)
     with TestClient(full_app) as full_client:
         full_app.state.environmental_service = env_service
+        headers = _register_bearer(full_client, "ask-route-4@example.com")
         r_unconf = full_client.post(
             "/api/v1/assistant/ask",
+            headers=headers,
             json={"query": "Should I go outside?", "location": "Delhi"},
         )
         assert r_unconf.status_code == 200
@@ -871,19 +902,32 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path) -> None:
         assert resp_disabled.status_code == 503
         assert resp_disabled.json()["code"] == "assistant_disabled_in_production"
 
-    # 3. With upstream_gateway_enforced + valid gateway token configured, missing/wrong token -> 403,
-    #    valid X-Aira-Gateway-Token header succeeds cleanly
+    # 3. With upstream_gateway_enforced + valid gateway token + production JWT secret configured:
+    #    - missing/wrong gateway token -> 403
+    #    - valid gateway token without user Bearer -> 401
+    #    - valid gateway token + valid Bearer -> 200 gemini_grounded
+    from app.db.models import apply_phase5_migrations, apply_phase7_migrations
+
+    prod_db_url = f"sqlite:///{tmp_path / 'prod_gateway.db'}"
+    prod_engine = create_db_engine(prod_db_url)
+    apply_phase5_migrations(prod_engine)
+    apply_phase7_migrations(prod_engine)
+    prod_engine.dispose()
+
     prod_gateway = Settings(
         env="production",
-        database_url=f"sqlite:///{tmp_path / 'prod_gateway.db'}",
+        database_url=prod_db_url,
         gemini_api_key=_TEST_GEMINI_SECRET,
         gemini_public_access_mode="upstream_gateway_enforced",
         assistant_gateway_token="gateway-secret-token-123456",
+        jwt_secret="prod-gateway-jwt-secret-key-at-least-32-chars",
+        assistant_user_rate_limit_per_minute=2,
         _env_file=None,
     )
     gw_app = create_app(settings=prod_gateway)
     with TestClient(gw_app) as gw_client:
         gw_app.state.environmental_service = env_service
+        gw_app.state.rate_limiter = InMemoryRateLimiter()
         gw_app.state.assistant_service = AssistantService(
             model_provider=_StubModelProvider(
                 explanation=GeminiStructuredExplanation(
@@ -907,13 +951,41 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path) -> None:
         )
         assert wrong_hdr.status_code == 403
 
-        ok_hdr = gw_client.post(
+        anon_with_gw = gw_client.post(
             "/api/v1/assistant/ask",
             headers={"X-Aira-Gateway-Token": "gateway-secret-token-123456"},
             json={"query": "Is it safe to walk?", "location": "Delhi"},
         )
+        assert anon_with_gw.status_code == 401
+        assert anon_with_gw.json()["code"] == "authentication_required"
+
+        user_headers = _register_bearer(gw_client, "gw-prod-user@example.com")
+        ok_headers = {
+            **user_headers,
+            "X-Aira-Gateway-Token": "gateway-secret-token-123456",
+        }
+        ok_hdr = gw_client.post(
+            "/api/v1/assistant/ask",
+            headers=ok_headers,
+            json={"query": "Is it safe to walk?", "location": "Delhi"},
+        )
         assert ok_hdr.status_code == 200
         assert ok_hdr.json()["mode"] == "gemini_grounded"
+
+        # Verify per-user rate/spend limit triggers 429 cleanly
+        ok_hdr_2 = gw_client.post(
+            "/api/v1/assistant/ask",
+            headers=ok_headers,
+            json={"query": "Second check?", "location": "Delhi"},
+        )
+        assert ok_hdr_2.status_code == 200
+        rate_limited = gw_client.post(
+            "/api/v1/assistant/ask",
+            headers=ok_headers,
+            json={"query": "Third check?", "location": "Delhi"},
+        )
+        assert rate_limited.status_code == 429
+        assert rate_limited.json()["code"] == "assistant_rate_limited"
 
 
 # ---------------------------------------------------------------------------

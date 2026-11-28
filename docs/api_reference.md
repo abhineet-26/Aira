@@ -11,6 +11,11 @@
 ### Request & Response Headers
 
 - `X-Request-ID`: Optional client correlation ID matching `^[A-Za-z0-9_-]{1,64}$`. If omitted or invalid, the backend generates a 32-character hex UUID and echoes it in `X-Request-ID` on all responses and errors.
+- `Authorization: Bearer <access_token>`: Required on all `/api/v1/household/*`, `/api/v1/impact/*`, `/api/v1/assistant/ask`, `/api/v1/auth/me`, and `/api/v1/auth/logout-all` routes.
+- `X-CSRF-Token`: Required on cookie-authenticated `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` when refresh cookies are present; must match the `aira_csrf_token` double-submit cookie, and `Origin`/`Referer` must match `AIRA_CORS_ORIGINS` when present.
+- Authentication cookies:
+  - `aira_refresh_token` (`HttpOnly`, `Path=/api/v1/auth`, `SameSite=lax` by default, `Secure=true` in production): rotating opaque refresh secret hashed with SHA-256 server-side.
+  - `aira_csrf_token` (`Path=/`, readable by same-origin JS): paired double-submit CSRF token.
 - Security headers applied to every HTTP response:
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY`
@@ -38,11 +43,14 @@ All errors (`AppError`, HTTP exceptions, `422` validation errors, and unhandled 
 | HTTP Status | Typical `code` | Meaning |
 |---|---|---|
 | `400` | `invalid_location`, `http_400` | Missing/invalid location parameters or malformed request |
-| `403` | `assistant_gateway_auth_required` | Missing/invalid `X-Aira-Gateway-Token` in production gateway mode |
-| `404` | `location_not_found`, `household_not_found`, `member_not_found`, `observation_not_found`, `impact_event_not_found`, `http_404` | Resource missing or route omitted in `production` |
-| `409` | `impact_idempotency_conflict` | `idempotency_key` reused with different canonical event parameters |
-| `422` | `validation_error` | Pydantic schema, query range, naive datetime, or IANA timezone error |
-| `503` | `geocoding_unavailable`, `service_unavailable`, `household_disabled_in_production`, `impact_disabled_in_production`, `assistant_disabled_in_production` | Upstream dependency error or production fail-closed protection |
+| `401` | `authentication_required`, `invalid_credentials`, `invalid_or_expired_token`, `refresh_token_reused`, `account_inactive` | Missing/expired/revoked credentials or detected refresh-token reuse |
+| `403` | `assistant_gateway_auth_required`, `csrf_validation_failed`, `csrf_origin_mismatch`, `email_verification_required` | Missing/invalid gateway token, failed CSRF/Origin check, or unverified email write block |
+| `404` | `location_not_found`, `household_not_found`, `member_not_found`, `observation_not_found`, `impact_event_not_found`, `http_404` | Resource missing, owned by another user (non-disclosing), or route omitted in `production` |
+| `409` | `impact_idempotency_conflict`, `email_already_registered` | `idempotency_key` reused with different parameters or duplicate email registration |
+| `422` | `validation_error` | Pydantic schema, password minimum length (`12`), query range, naive datetime, or IANA timezone error |
+| `423` | `account_locked` | Account temporarily locked after repeated failed login attempts (`AIRA_LOGIN_MAX_FAILED_ATTEMPTS`) |
+| `429` | `rate_limit_exceeded`, `assistant_rate_limited`, `assistant_quota_exceeded` | Auth brute-force limit or Ask Aira per-user rate / daily quota exceeded (`details.retry_after_seconds`) |
+| `503` | `geocoding_unavailable`, `service_unavailable`, `auth_disabled_in_production`, `rate_limiter_unavailable`, `service_not_configured`, `assistant_disabled_in_production` | Upstream failure, unconfigured Redis/JWT secret in `production`, or production fail-closed protection |
 
 ---
 
@@ -152,9 +160,12 @@ Fetches separated measured/forecast context for the target location and evaluate
 
 ---
 
-## 5. Household Persistence Endpoints (Phase 5)
+## 5. Household Persistence Endpoints (Phase 5 + Stage 1B Ownership)
 
-> **Production Restriction (Fail-Closed):** All `/api/v1/household/*` routes are **omitted from routing (`404`)** when `AIRA_ENV="production"` (`include_household=False` in `create_app()`), and `_require_non_production_household_access` returns `503` (`household_disabled_in_production`) unless `AIRA_ENV` is `"development"` or `"test"`. Setting `AIRA_ENABLE_UNAUTHENTICATED_HOUSEHOLD_API=true` in `production` fails startup validation.
+> **Authentication & Ownership Isolation (Stage 1B):**
+> - Every `/api/v1/household/*` endpoint requires `Authorization: Bearer <access_token>` (`401 authentication_required` when unauthenticated).
+> - Every household, member, and indoor-observation query and mutation filters by `owner_user_id = current_user.id`. Cross-user access returns non-disclosing `404` (`household_not_found`, `member_not_found`, or `observation_not_found`).
+> - When `AIRA_ENV="production"` and `AIRA_JWT_SECRET` (`>=32` chars) is unconfigured, these routes are **omitted from routing (`404`)** (`include_household=False`). Legacy pre-Stage-1B rows (`owner_user_id IS NULL`) remain quarantined and unreachable. Setting `AIRA_ENABLE_UNAUTHENTICATED_HOUSEHOLD_API=true` in `production` fails startup validation.
 
 All create/patch schemas use `ConfigDict(extra="forbid")`.
 
@@ -175,20 +186,23 @@ Every `HouseholdProfileResponse` carries `schema_version: "phase5-v1"`, `ownersh
 
 ---
 
-## 6. Ask Aira Assistant Endpoint (Phase 6)
+## 6. Ask Aira Assistant Endpoint (Phase 6 + Stage 1B Auth & Quotas)
 
 ### `POST /api/v1/assistant/ask`
 
 Computes Phase 3 NAQI and Phase 4 recommendations on the backend and returns a grounded explanation via Google Gemini Interactions API v1 or automatic deterministic fallback.
 
-> **Production & Unconfigured Runtime Restriction (Fail-Closed):**
-> - `_require_production_assistant_access()` fails closed with `503` (`assistant_disabled_in_production`) whenever `app.state.settings` is absent (`settings is None`) or `AIRA_ENV` is not in `("development", "test")` (matching `household.py` and `impact.py`), except when `AIRA_ENV="production"` explicitly configures `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`.
-> - When `AIRA_ENV="production"` and `AIRA_GEMINI_PUBLIC_ACCESS_MODE="disabled"` (the default), requests fail closed with `503` (`assistant_disabled_in_production`) and zero Gemini calls.
-> - When `AIRA_ENV="production"` and `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`, requests must include `X-Aira-Gateway-Token` matching `AIRA_ASSISTANT_GATEWAY_TOKEN` (>=16 chars, constant-time `hmac.compare_digest`); invalid/missing tokens return `403` (`assistant_gateway_auth_required`).
+> **Authentication, Per-User Quotas & Production Restriction (Fail-Closed):**
+> - Requires `Authorization: Bearer <access_token>` (`401 authentication_required`).
+> - Enforces authenticated per-user minute limits (`AIRA_ASSISTANT_USER_RATE_LIMIT_PER_MINUTE`, `429 assistant_rate_limited`) and daily quotas (`AIRA_ASSISTANT_USER_DAILY_QUOTA`, `429 assistant_quota_exceeded`), failing closed (`503 rate_limiter_unavailable`) if Redis is required in production but unavailable.
+> - Optional `household_id` lookup enforces `owner_user_id == current_user.id` (`404 household_not_found` for foreign/missing IDs) and derives `household_context` when omitted.
+> - `_require_production_assistant_access()` still fails closed with `503` (`assistant_disabled_in_production`) whenever `AIRA_ENV="production"` and `AIRA_GEMINI_PUBLIC_ACCESS_MODE="disabled"` (the default), or when `app.state.settings` is absent / unrecognized.
+> - When `AIRA_ENV="production"` and `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`, requests must also include `X-Aira-Gateway-Token` matching `AIRA_ASSISTANT_GATEWAY_TOKEN` (>=16 chars, constant-time `hmac.compare_digest`); invalid/missing tokens return `403` (`assistant_gateway_auth_required`).
 
 - **Request Body (`AskAiraRequest`):**
   - `query` (`string`, `1..500` chars, stripped)
   - `location` (`string | null`, `1..120` chars) and/or `latitude` (`-90..90`) + `longitude` (`-180..180`)
+  - `household_id` (`string | null`, optional owned UUID — loads non-clinical profile context if owned by `current_user`)
   - `household_summary` (`string | null`, max `200` chars)
   - `household_context` (`HouseholdContextInput | null`, optional)
   - `history` (`ConversationTurn[]`, max `6` turns; each turn has `sender: "user" | "aira"` and `text: 1..400` chars)
@@ -207,9 +221,12 @@ Computes Phase 3 NAQI and Phase 4 recommendations on the backend and returns a g
 
 ---
 
-## 7. Impact Tracking Endpoints (Phase 7 — Frozen Contract `phase7-v1`)
+## 7. Impact Tracking Endpoints (Phase 7 Contract `phase7-v1` + Stage 1B Ownership)
 
-> **Production Restriction (Fail-Closed):** All `/api/v1/impact/*` routes are **omitted from routing (`404`)** when `AIRA_ENV="production"` (`include_impact=False` in `create_app()`), and `_require_non_production_impact_access` returns `503` (`impact_disabled_in_production`) unless `AIRA_ENV` is `"development"` or `"test"`. Setting `AIRA_ENABLE_UNAUTHENTICATED_IMPACT_API=true` in `production` fails startup validation.
+> **Authentication & Per-Owner Isolation (Stage 1B):**
+> - Every `/api/v1/impact/*` endpoint requires `Authorization: Bearer <access_token>` (`401 authentication_required`).
+> - Events, receipts, weekly rhythm aggregations, optional `household_id` links, `idempotency_key` deduplication (`uq_impact_events_owner_idempotency`), and deletions are strictly scoped to `owner_user_id = current_user.id`. Cross-user access returns non-disclosing `404` (`impact_event_not_found` or `household_not_found`).
+> - When `AIRA_ENV="production"` and `AIRA_JWT_SECRET` (`>=32` chars) is unconfigured, these routes are **omitted from routing (`404`)** (`include_impact=False`). Legacy unowned rows (`owner_user_id IS NULL`) stay quarantined. Setting `AIRA_ENABLE_UNAUTHENTICATED_IMPACT_API=true` in `production` fails startup validation.
 
 The authoritative frozen Phase 7 contract is also documented in [backend/docs/phase7_impact_api_contract.md](../backend/docs/phase7_impact_api_contract.md).
 
@@ -261,6 +278,27 @@ Returns consecutive timezone-aligned local calendar day buckets ending on `as_of
 
 ### `DELETE /api/v1/impact/events/{event_id}`
 
-Deletes a confirmed action receipt by UUID.
+Deletes a confirmed action receipt owned by the authenticated user by UUID.
 
-- **Status Codes:** `204 No Content`, `404 Not Found` (`impact_event_not_found`), `503 Service Unavailable` (`impact_disabled_in_production`).
+- **Status Codes:** `204 No Content`, `401 Unauthorized` (`authentication_required`), `404 Not Found` (`impact_event_not_found`).
+
+---
+
+## 8. Authentication & Session Endpoints (Stage 1B)
+
+> **Fail-Closed Exposure:** All `/api/v1/auth/*` routes are mounted in `development` and `test`, and in `production` **only** when `AIRA_JWT_SECRET` (`>=32` chars) is configured (`include_auth=enable_authenticated_routes`, plus router dependency `require_auth_configured`). Brute-force rate limits apply per client IP + route (`AIRA_AUTH_RATE_LIMIT_PER_MINUTE`).
+
+All auth write schemas use `ConfigDict(extra="forbid")`. Passwords require `12..128` characters and are hashed with Argon2id via `pwdlib`.
+
+| Method & Path | Auth / CSRF | Request Body | Response | Notes |
+|---|---|---|---|---|
+| `POST /api/v1/auth/register` | Public (rate-limited) | `RegisterRequest` (`email`, `password` `>=12`, `display_name`) | `201 Created` (`AuthSessionResponse`) | Sets `HttpOnly` refresh + `X-CSRF-Token` cookies; `409 email_already_registered` on conflict; queues email verification |
+| `POST /api/v1/auth/login` | Public (rate-limited) | `LoginRequest` (`email`, `password`) | `200 OK` (`AuthSessionResponse`) | Constant-time dummy-hash defense; `423 account_locked` after `AIRA_LOGIN_MAX_FAILED_ATTEMPTS` failures |
+| `POST /api/v1/auth/refresh` | Refresh cookie + `X-CSRF-Token` + Origin | Empty body | `200 OK` (`AuthSessionResponse`) | Rotates refresh token family; reuse of already-rotated token revokes entire family (`401 refresh_token_reused`) |
+| `POST /api/v1/auth/logout` | `X-CSRF-Token` + Origin | Empty body | `204 No Content` | Revokes active refresh family and clears auth cookies |
+| `POST /api/v1/auth/logout-all` | `Bearer` JWT | Empty body | `204 No Content` | Increments `users.token_version`, revokes all user sessions, clears auth cookies |
+| `GET /api/v1/auth/me` | `Bearer` JWT | — | `200 OK` (`UserResponse`) | Returns `{id, email, display_name, is_verified, created_at}` |
+| `POST /api/v1/auth/verify-email` | Public (rate-limited) | `VerifyEmailRequest` (`token`) | `200 OK` (`UserResponse`) | Consumes single-use SHA-256 verification token and marks `is_verified=true` |
+| `POST /api/v1/auth/resend-verification` | Public (rate-limited) | `EmailAddressRequest` (`email`) | `202 Accepted` (`AuthMessageResponse`) | Non-enumerating confirmation message |
+| `POST /api/v1/auth/password-reset/request` | Public (rate-limited) | `EmailAddressRequest` (`email`) | `202 Accepted` (`AuthMessageResponse`) | Non-enumerating confirmation message |
+| `POST /api/v1/auth/password-reset/confirm` | Public (rate-limited) | `PasswordResetConfirmRequest` (`token`, `new_password` `>=12`) | `200 OK` (`AuthMessageResponse`) | Updates Argon2id hash, increments `token_version`, revokes all sessions, clears cookies |

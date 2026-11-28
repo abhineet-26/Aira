@@ -130,17 +130,39 @@ class RedisRateLimiter:
             )
 
 
+class FailClosedRateLimiter:
+    """Fail-closed rate limiter used in production when Redis is unconfigured."""
+
+    is_distributed = False
+
+    def check_and_increment(
+        self, *, key: str, limit: int, window_seconds: int
+    ) -> RateLimitDecision:
+        raise AppError(
+            code="rate_limiter_unavailable",
+            message="Distributed Redis rate limiter is required in production.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
 def build_rate_limiter(settings: Settings) -> RateLimitBackend:
     """Construct rate-limiter backend, never degrading silently to memory in production."""
     backend = settings.rate_limit_backend
     redis_url = (settings.redis_url or "").strip()
 
     if settings.env == "production":
-        if backend == "memory" or not redis_url:
+        if backend == "memory":
             raise RuntimeError(
-                "Production distributed rate limiting requires AIRA_REDIS_URL and forbids "
-                "per-process memory fallback."
+                "Per-process memory rate limiting cannot be configured in production; "
+                "configure AIRA_REDIS_URL with Redis rate limiting."
             )
+        if not redis_url:
+            if settings.distributed_rate_limit_enabled:
+                raise RuntimeError(
+                    "Production distributed rate limiting requires AIRA_REDIS_URL and forbids "
+                    "per-process memory fallback."
+                )
+            return FailClosedRateLimiter()
         client = Redis.from_url(
             redis_url,
             decode_responses=True,

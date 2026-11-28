@@ -508,6 +508,7 @@ export interface BackendAskAiraRequest {
   location?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  household_id?: string | null;
   household_summary?: string | null;
   household_context?: BackendHouseholdContextInput | null;
   history?: BackendConversationTurn[];
@@ -761,3 +762,50 @@ export interface BackendImpactRhythmResponse {
   privacy_notice: string;
 }
 
+
+// ---------------------------------------------------------------------------
+// Stage 1B Authentication & Session Contracts
+// ---------------------------------------------------------------------------
+
+export interface BackendUserResponse {
+  id: string;
+  email: string;
+  display_name: string;
+  is_verified: boolean;
+  created_at: string;
+}
+
+export interface BackendAuthSessionResponse {
+  access_token: string;
+  token_type: string;
+  expires_in_seconds: number;
+  user: BackendUserResponse;
+}
+
+export interface BackendRegisterRequest {
+  email: string;
+  password: string;
+  display_name: string;
+}
+
+export interface BackendLoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface BackendVerifyEmailRequest {
+  token: string;
+}
+
+export interface BackendEmailAddressRequest {
+  email: string;
+}
+
+export interface BackendPasswordResetConfirmRequest {
+  token: string;
+  new_password: string;
+}
+
+export interface BackendAuthMessageResponse {
+  message: string;
+}

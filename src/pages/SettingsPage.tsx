@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AuthAccountPanel } from '../components/auth/AuthAccountPanel';
 import { BotanicalImage } from '../components/common/BotanicalImage';
 import { MaterialIcon } from '../components/common/MaterialIcon';
 import { useAira } from '../context/AiraContext';
@@ -301,6 +302,11 @@ export const SettingsPage: React.FC = () => {
             </button>
           </section>
         )}
+
+        {/* Authenticated Account & Session Controls */}
+        <section className="flex flex-col gap-space-sm">
+          <AuthAccountPanel />
+        </section>
 
         {/* Main Asymmetric Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
@@ -1080,6 +1086,8 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         <div className="flex flex-col px-margin gap-space-lg mt-2">
+          <AuthAccountPanel compact />
+
           {/* 1. Household Sanctuary Card */}
           <div className="relative overflow-hidden rounded-xl bg-surface-container-lowest p-space-md shadow-sm">
             <div className="absolute -right-12 -top-12 w-36 h-36 rounded-full bg-secondary-fixed/40 blur-2xl pointer-events-none" />

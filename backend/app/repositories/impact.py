@@ -16,21 +16,44 @@ def _commit_or_rollback(session: Session) -> None:
 
 
 class ImpactRepository:
-    """SQLAlchemy ORM repository for confirmed user impact receipts."""
+    """SQLAlchemy ORM repository for user-owned confirmed action impact receipts."""
 
-    def household_exists(self, session: Session, household_id: str) -> bool:
-        return session.get(HouseholdProfileRecord, household_id) is not None
+    def household_exists_for_owner(
+        self,
+        session: Session,
+        household_id: str,
+        *,
+        owner_user_id: str,
+    ) -> bool:
+        stmt = select(HouseholdProfileRecord.id).where(
+            HouseholdProfileRecord.id == household_id,
+            HouseholdProfileRecord.owner_user_id == owner_user_id,
+        )
+        return session.scalars(stmt).first() is not None
 
-    def get_by_id(self, session: Session, event_id: str) -> ImpactEventRecord | None:
-        return session.get(ImpactEventRecord, event_id)
+    def get_by_id(
+        self,
+        session: Session,
+        event_id: str,
+        *,
+        owner_user_id: str,
+    ) -> ImpactEventRecord | None:
+        stmt = select(ImpactEventRecord).where(
+            ImpactEventRecord.id == event_id,
+            ImpactEventRecord.owner_user_id == owner_user_id,
+        )
+        return session.scalars(stmt).first()
 
     def get_by_idempotency_key(
         self,
         session: Session,
         idempotency_key: str,
+        *,
+        owner_user_id: str,
     ) -> ImpactEventRecord | None:
         stmt = select(ImpactEventRecord).where(
-            ImpactEventRecord.idempotency_key == idempotency_key
+            ImpactEventRecord.owner_user_id == owner_user_id,
+            ImpactEventRecord.idempotency_key == idempotency_key,
         )
         return session.scalars(stmt).first()
 
@@ -39,9 +62,13 @@ class ImpactRepository:
         session: Session,
         record: ImpactEventRecord,
     ) -> tuple[ImpactEventRecord, bool]:
-        """Persist a new impact event, or return an existing row on idempotency collision."""
-        if record.idempotency_key is not None:
-            existing = self.get_by_idempotency_key(session, record.idempotency_key)
+        """Persist a new impact event, or return the same owner's row on idempotency replay."""
+        if record.idempotency_key is not None and record.owner_user_id is not None:
+            existing = self.get_by_idempotency_key(
+                session,
+                record.idempotency_key,
+                owner_user_id=record.owner_user_id,
+            )
             if existing is not None:
                 return existing, True
 
@@ -49,8 +76,12 @@ class ImpactRepository:
         try:
             _commit_or_rollback(session)
         except IntegrityError:
-            if record.idempotency_key is not None:
-                existing = self.get_by_idempotency_key(session, record.idempotency_key)
+            if record.idempotency_key is not None and record.owner_user_id is not None:
+                existing = self.get_by_idempotency_key(
+                    session,
+                    record.idempotency_key,
+                    owner_user_id=record.owner_user_id,
+                )
                 if existing is not None:
                     return existing, True
             raise
@@ -62,11 +93,14 @@ class ImpactRepository:
         self,
         session: Session,
         *,
+        owner_user_id: str,
         start_utc: datetime | None = None,
         end_utc: datetime | None = None,
         household_id: str | None = None,
     ) -> list[ImpactEventRecord]:
-        stmt = select(ImpactEventRecord)
+        stmt = select(ImpactEventRecord).where(
+            ImpactEventRecord.owner_user_id == owner_user_id
+        )
         if start_utc is not None:
             stmt = stmt.where(ImpactEventRecord.occurred_at >= start_utc)
         if end_utc is not None:
@@ -80,8 +114,14 @@ class ImpactRepository:
         )
         return list(session.scalars(stmt).all())
 
-    def delete_event(self, session: Session, event_id: str) -> bool:
-        record = session.get(ImpactEventRecord, event_id)
+    def delete_event(
+        self,
+        session: Session,
+        event_id: str,
+        *,
+        owner_user_id: str,
+    ) -> bool:
+        record = self.get_by_id(session, event_id, owner_user_id=owner_user_id)
         if record is None:
             return False
         session.delete(record)

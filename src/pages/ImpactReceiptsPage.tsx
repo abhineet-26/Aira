@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BotanicalImage } from '../components/common/BotanicalImage';
 import { MaterialIcon } from '../components/common/MaterialIcon';
 import { useAira } from '../context/AiraContext';
+import { useAuth } from '../context/AuthContext';
 import {
   ASSETS,
   INITIAL_IMPACT_RECEIPTS,
@@ -54,7 +55,9 @@ export const ImpactReceiptsPage: React.FC = () => {
     deleteImpactEvent,
     completedPriorityIds,
     indoorActions,
+    navigate,
   } = useAira();
+  const { authStatus } = useAuth();
 
   const isLive = dataMode === 'live';
 
@@ -223,6 +226,28 @@ export const ImpactReceiptsPage: React.FC = () => {
 
   return (
     <div className="flex flex-col w-full gap-space-lg lg:gap-space-xl px-margin lg:px-0 pt-space-sm lg:pt-space-md pb-space-xl">
+      {isLive && authStatus === 'unauthenticated' && (
+        <section className="rounded-xl bg-surface-container-lowest p-space-md lg:p-space-lg flex flex-col sm:flex-row sm:items-center justify-between gap-space-md shadow-sm border border-surface-variant">
+          <div className="flex items-start gap-space-sm">
+            <MaterialIcon name="lock_person" className="text-xl text-primary mt-0.5 shrink-0" />
+            <div className="flex flex-col gap-0.5">
+              <span className="font-label-md text-label-md font-semibold text-on-surface">
+                Sign in to view or record personal Impact Receipts
+              </span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">
+                Impact tracking is strictly isolated per authenticated account.
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('settings-profile')}
+            className="px-space-md py-2 rounded-full bg-primary-container text-on-primary font-label-md text-label-md shrink-0"
+          >
+            Sign In / Register
+          </button>
+        </section>
+      )}
       {/* Live Error / Production-Disabled Banner (Zero Silent Fallback) */}
       {isLive && impactStatus === 'error' && impactError && (
         <section

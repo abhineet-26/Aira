@@ -17,15 +17,19 @@ flowchart LR
     EnvSvc --> CPCB["data.gov.in CPCB Feed"]
     EnvSvc --> OAQ["OpenAQ v3 Fallback"]
 
+    API --> Auth["Stage 1B Auth & Ownership Service"]
+    API --> Rate["Stage 1A Redis / FailClosed Rate Limiter"]
     API --> NAQI["Phase 3 Indian NAQI Engine"]
     API --> Dec["Phase 4 Deterministic Decision Engine"]
-    API --> HH["Phase 5 Household Service (SQLite)"]
-    API --> Imp["Phase 7 Impact Service (SQLite)"]
-    API --> Asst["Phase 6 Assistant Service"]
+    API --> HH["Phase 5 Household Service (owner_user_id)"]
+    API --> Imp["Phase 7 Impact Service (owner_user_id)"]
+    API --> Asst["Phase 6 Assistant Service (per-user quotas)"]
 
     Asst -->|Optional Server-Side Call| Gemini["Gemini Interactions API v1"]
-    HH --> DB[("SQLite (PRAGMA foreign_keys=ON)")]
+    Auth --> DB[("PostgreSQL 16+ / Dev SQLite")]
+    HH --> DB
     Imp --> DB
+    Rate --> Redis[("Redis 7")]
 ```
 
 ### Core Architectural Invariants
@@ -43,20 +47,20 @@ The frontend is a React 19 + TypeScript single-page application built with Vite 
 
 ### Key Layers
 
-- **State & Mode Orchestration (`src/context/AiraContext.tsx`):**
-  - Resolves initial `dataMode` (`"live"` or `"demo"`) via `resolveInitialDataMode()` in `src/services/apiClient.ts`:
+- **Authentication & State Orchestration (`src/context/AuthContext.tsx`, `src/context/AiraContext.tsx`):**
+  - `AuthContext.tsx` manages silent session hydration on boot via `POST /api/v1/auth/refresh` (with `credentials: "include"` + CSRF double-submit header), stores the short-lived `accessToken` in React/client memory (`tokenStore` in `apiClient.ts`, **never** in `localStorage`), handles `login`, `register`, `logout`, `logoutAll`, `verifyEmail`, `resendVerification`, `requestPasswordReset`, and `confirmPasswordReset`, and wires `AuthAccountPanel.tsx` into `SettingsPage.tsx`, `AskAiraPage.tsx`, `ImpactReceiptsPage.tsx`, and the top navigation shell (`AppShell.tsx`).
+  - `AiraContext.tsx` resolves initial `dataMode` (`"live"` or `"demo"`) via `resolveInitialDataMode()` in `src/services/apiClient.ts`:
     1. URL query parameter `?mode=live|demo`
     2. `localStorage` key `aira_data_mode_v1`
     3. `VITE_AIRA_DATA_MODE` environment variable
     4. Default `"live"`
   - Isolates `demoHousehold`, `demoStation`, `demoHourlyForecast`, and `demoTrend24h` from `liveHousehold`, `backendHousehold`, `liveEnv`, `liveRecommendations`, `liveImpactReceipts`, and `liveImpactRhythm`.
-  - Uses monotonic request sequence counters (`householdReqSeqRef`, `envReqSeqRef`, `recReqSeqRef`, `impactReqSeqRef`), invalidated on `dataMode` switches, so stale or out-of-order async responses never overwrite newer live state.
-  - Persists the active backend household UUID in `localStorage` under `aira_household_profile_id_v1` (`HOUSEHOLD_ID_STORAGE_KEY`).
-  - Tracks fail-closed production states cleanly (`householdSyncStatus === "disabled_in_production"`, `impactDisabledInProduction`).
+  - Clears all user-owned state (`backendHousehold`, `liveImpactReceipts`, `liveImpactRhythm`, active `aira_household_profile_id_v1` key, and `aira_chat_history_live_v1`) whenever the authenticated `user.id` changes or signs out, and bumps monotonic request sequence counters (`householdReqSeqRef`, `envReqSeqRef`, `recReqSeqRef`, `impactReqSeqRef`) on both `dataMode` switches and auth user changes so stale responses never bleed across accounts.
+  - Tracks fail-closed and unauthenticated UI states cleanly (`householdSyncStatus` including `"unauthenticated"` and `"disabled_in_production"`, `impactAuthRequired`, `impactDisabledInProduction`).
 
 - **Typed HTTP Client (`src/services/apiClient.ts`):**
-  - Resolves `VITE_API_BASE_URL` (default `http://localhost:8000`) with a 15-second `AbortController` timeout (`DEFAULT_TIMEOUT_MS = 15000`).
-  - Maps FastAPI `ErrorResponse` payloads into `AiraApiError` with helper predicates (`isNetworkError`, `isNotFound`, `isHouseholdDisabledInProduction`, `isAssistantDisabledOrProtected`, `isImpactDisabledInProduction`).
+  - Resolves `VITE_API_BASE_URL` (default `http://localhost:8000`) with a 15-second `AbortController` timeout (`DEFAULT_TIMEOUT_MS = 15000`), sets `credentials: "include"`, attaches `Authorization: Bearer <token>` from memory, reads cookie `aira_csrf_token` for `X-CSRF-Token`, deduplicates concurrent `401` refresh attempts (`single-flight` refresh promise), and does **not** treat `401` on `auth/login` or `auth/register` as an expired-session retry.
+  - Maps FastAPI `ErrorResponse` payloads into `AiraApiError` with helper predicates (`isNetworkError`, `isUnauthorized`, `isNotFound`, `isHouseholdDisabledInProduction`, `isAssistantDisabledOrProtected`, `isImpactDisabledInProduction`, `isRateLimited`).
 
 - **Adapters & Form Builders (`src/services/adapters.ts`, `src/services/impactForm.ts`):**
   - `adaptEnvironmentalData()`: Separates `indianNaqi`, `groundStation`, and `forecastContext` (`isIndianNaqi: false`), sampling 6 forecast steps (3h cadence) and 24 hourly Open-Meteo points for `AqiTrendChart`.
@@ -93,32 +97,39 @@ The frontend is a React 19 + TypeScript single-page application built with Vite 
 `create_app(settings)` constructs the FastAPI instance:
 
 - **OpenAPI exposure:** `docs_url`, `redoc_url`, and `openapi_url` are enabled (`/docs`, `/redoc`, `/openapi.json`) in `development`/`test` and set to `None` when `AIRA_ENV="production"`.
-- **Lifespan startup:**
-  1. Creates the SQLAlchemy engine via `create_db_engine(settings.database_url)`.
-  2. Runs idempotent startup migrations (`init_db(engine)` -> `apply_phase5_migrations` + `apply_phase7_migrations`).
+- **Lifespan startup (`backend/app/main.py`):**
+  1. Creates the SQLAlchemy engine via `create_db_engine(settings.database_url)` (PostgreSQL pooling vs. SQLite WAL/FK hooks).
+  2. Runs idempotent startup table initialization (`init_db(engine)`) **only when `env != "production"`**; `production` relies on `alembic upgrade head` (see [database_migrations.md](./database_migrations.md)).
   3. Initializes a shared `httpx2.AsyncClient(headers={"User-Agent": "AiraCleanAirCompanion/0.1"}, follow_redirects=False)`.
-  4. Wires `EnvironmentalDataService` (Open-Meteo geocoding + forecast, CPCB `data.gov.in`, OpenAQ v3).
-  5. Wires `AssistantService` with `GeminiInteractionsProvider` only when `GEMINI_API_KEY` is present AND (`env != "production"` or `gemini_public_access_mode == "upstream_gateway_enforced"`).
+  4. Wires `EnvironmentalDataService`, `AssistantService`, distributed/fail-closed `rate_limiter` (`build_rate_limiter`), and `email_provider` (`InMemoryEmailProvider` in `test`, `MetadataOnlyEmailProvider` by default elsewhere).
+  5. Mounts authenticated routers (`auth`, `household`, `impact`) in `production` **only** when `settings.is_auth_configured` (`AIRA_JWT_SECRET` >= 32 chars).
 - **Lifespan shutdown:** Closes `http_client` and disposes the SQLAlchemy engine.
 - **Middleware:**
-  - `CORSMiddleware` using explicit `AIRA_CORS_ORIGINS` (wildcard `"*"` rejected by `Settings`), methods `GET, POST, PUT, PATCH, DELETE, OPTIONS`, headers `Authorization, Content-Type, X-Request-ID`, exposed header `X-Request-ID`.
+  - `CORSMiddleware` using explicit `AIRA_CORS_ORIGINS` (wildcard `"*"` rejected by `Settings`), methods `GET, POST, PUT, PATCH, DELETE, OPTIONS`, headers `Authorization, Content-Type, X-Request-ID, X-CSRF-Token`, exposed header `X-Request-ID`.
   - HTTP request context middleware: validates/generates `X-Request-ID` (`^[A-Za-z0-9_-]{1,64}$`), sets `request_id_ctx`, adds `X-Request-ID`, `X-Content-Type-Options: nosniff`, and `X-Frame-Options: DENY`, and logs elapsed request duration.
 - **Error Handling & Logging (`core/errors.py`, `core/logging.py`):**
   - `register_exception_handlers()` maps `AppError`, `StarletteHTTPException`, `RequestValidationError`, and unhandled `Exception` to the uniform `ErrorResponse` JSON envelope (`code`, `message`, `details`, `request_id`).
   - `JsonLogFormatter` emits structured JSON logs to `stdout` with `timestamp`, `level`, `logger`, `message`, and `request_id`.
   - `logging.getLogger("httpx2").setLevel(logging.WARNING)` prevents HTTP client logs from leaking URL query-parameter API keys (such as `data.gov.in`'s `api-key` query param).
 
-### Database & Migrations (`backend/app/db/`)
+### Database & Migrations (`backend/app/db/`, `backend/alembic/`)
 
-- **SQLite configuration (`db/session.py`):**
-  - Automatically creates parent directories for file-backed SQLite URLs.
-  - Configures `check_same_thread=False` (and `StaticPool` for `:memory:` databases).
-  - Attaches a SQLAlchemy `"connect"` listener executing `PRAGMA foreign_keys=ON` on every SQLite connection so `ON DELETE CASCADE` and `ON DELETE SET NULL` constraints are enforced.
+- **Engine Tuning (`db/session.py`):**
+  - **PostgreSQL 16+:** Uses `pool_pre_ping=True`, `pool_recycle=1800`, `pool_size=10`, and `max_overflow=20`.
+  - **SQLite (dev/test):** Automatically creates parent directories for file-backed URLs, sets `check_same_thread=False` (or `StaticPool` for `:memory:`), and executes `PRAGMA foreign_keys=ON`, `PRAGMA journal_mode=WAL`, and `PRAGMA busy_timeout=5000` on connect.
 - **UTC Normalization (`UTCDateTime` in `db/models.py`):**
-  - Normalizes bound datetimes to UTC and re-attaches `timezone.utc` on reads from SQLite.
-- **Idempotent Migration Ledger (`schema_migrations`):**
-  - `2026.05.1` (Phase 5): Creates `schema_migrations`, `household_profiles`, `household_members`, and `indoor_observations` (with `ON DELETE CASCADE` from `household_profiles`).
-  - `2026.07.1` (Phase 7): Additive-only migration creating `impact_events` (`ON DELETE SET NULL` to `household_profiles`, unique `idempotency_key`, check constraints for `confirmed_completed = 1`, domains, event types, quantification statuses, and bounds).
+  - Normalizes bound datetimes to UTC and re-attaches `timezone.utc` on reads across dialects.
+- **Alembic Migrations (`backend/alembic/versions/`, `db/migrations_policy.py`):**
+  - `20260507_0001`: Baseline Phase 5 (`household_profiles`, `household_members`, `indoor_observations`) and Phase 7 (`impact_events`, with PostgreSQL-compatible `confirmed_completed IS TRUE`).
+  - `20261128_0002`: Stage 1B `users`, `auth_sessions`, `auth_verification_tokens`, `owner_user_id` ownership columns/indexes (`ON DELETE CASCADE`), and per-owner partial unique index `uq_impact_events_owner_idempotency` (`WHERE owner_user_id IS NOT NULL AND idempotency_key IS NOT NULL`). Legacy unowned rows stay quarantined (`owner_user_id IS NULL`) per `LEGACY_UNOWNED_DATA_POLICY`.
+
+### Stage 1B Authentication, Rate Limiting & Ownership Isolation (`core/security.py`, `core/rate_limit.py`, `services/auth.py`, `api/deps.py`)
+
+- **Password Hashing:** Argon2id via `pwdlib` (`Argon2Hasher`), with constant-time dummy verification on unknown-email logins and automatic temporary lockouts (`423 account_locked`) after consecutive failed attempts.
+- **Token Architecture:** Short-lived HS256 `Bearer` access JWTs (`sub`, `tv` `token_version`, `type="access"`, `exp`, `iat`) held only in client memory, paired with 256-bit opaque rotating refresh tokens stored SHA-256-hashed in `auth_sessions` and delivered via `HttpOnly` `aira_refresh_token` cookies (`Path=/api/v1/auth`). Reusing an already-rotated refresh token revokes the entire `family_id` (`401 refresh_token_reused`).
+- **CSRF & Origin Protection:** Cookie-authenticated `/api/v1/auth/refresh` and `/api/v1/auth/logout` validate `Origin`/`Referer` against `AIRA_CORS_ORIGINS` and require matching `aira_csrf_token` cookie + `X-CSRF-Token` header via `hmac.compare_digest`.
+- **Rate Limiting (`core/rate_limit.py`):** Uses Redis (`RedisRateLimiter`) when `AIRA_REDIS_URL` is configured, permits `InMemoryRateLimiter` strictly in `development`/`test`, and fails closed (`FailClosedRateLimiter` returning `503 rate_limiter_unavailable`) if `production` attempts rate-limited auth or quota-controlled Ask Aira calls without Redis.
+- **Email Provider Abstraction (`services/email.py`):** `EmailProvider` protocol decouples verification and password-reset delivery; `InMemoryEmailProvider` supports deterministic tests while `MetadataOnlyEmailProvider` logs non-secret delivery metadata by default without vendor SDK lock-in.
 
 ### TTL Caching (`backend/app/services/cache.py`, `services/environmental.py`)
 
@@ -167,15 +178,14 @@ Evaluates measured ground-station observations against CPCB's 8-pollutant specif
 - **Tri-state & conflict handling:** Separates `provided_fields`, `explicit_false_fields`, and `unknown_fields` (`None`). Detects conflicts between measured vs. forecast PM2.5 (`>= 60 µg/m³` divergence across severity bands) and indoor vs. outdoor PM2.5 (`indoor > outdoor + 15 µg/m³`).
 - **Deterministic resolution:** Sorts candidates by priority tier (`critical` > `high` > `medium` > `low`), `total_score`, `severity_score`, `relevance_score`, `feasibility_score`, and lexicographic `rule_id`; enforces mutually exclusive `conflict_group` winners and `max_recommendations`, logging all excluded/overridden candidates in `suppressed_rules`.
 
-### Phase 5: Household Persistence (`services/household.py`, `repositories/household.py`)
+### Phase 5 & Phase 7 Ownership Scoping (`services/household.py`, `services/impact.py`, `repositories/`)
 
-- Persists minimized `HouseholdProfileRecord`, `HouseholdMemberRecord`, and `IndoorObservationRecord` rows in SQLite with `extra="forbid"` schemas that reject medical diagnoses or unallowlisted fields.
-- `HouseholdPatchRequest` uses `model_fields_set` so omitted keys never overwrite stored `False` or `None` values.
-- `to_decision_engine_household()` converts a persisted ORM profile (up to 10 most recent indoor observations) into a pure `HouseholdContextInput` for Phase 4 without coupling `decision_engine.py` to SQLAlchemy.
+- All household (`profiles`, `members`, `indoor_observations`) and impact (`events`, `receipts`, `rhythm`, `DELETE`) queries filter strictly by `owner_user_id = current_user.id`. Foreign or legacy quarantined UUIDs return non-disclosing `404` (`household_not_found` / `impact_event_not_found`) so attackers cannot enumerate resource existence across tenants.
+- `to_decision_engine_household()` converts an owned persisted ORM profile (up to 10 most recent indoor observations) into a pure `HouseholdContextInput` for Phase 4 without coupling `decision_engine.py` to SQLAlchemy.
 
 ### Phase 6: Gemini AI Integration (`providers/gemini.py`, `services/assistant.py`)
 
-- `POST /api/v1/assistant/ask` enforces `_require_production_assistant_access()` (failing closed with `503 assistant_disabled_in_production` whenever `app.state.settings` is absent or `env not in ("development", "test")`, unless `AIRA_ENV="production"` uses `upstream_gateway_enforced` + valid `X-Aira-Gateway-Token`), computes live Phase 3 NAQI and Phase 4 recommendations first, and then optionally calls Google Gemini Interactions API v1 (`POST https://generativelanguage.googleapis.com/v1/interactions`, default `model="gemini-4-hydrogen"`, `store=False`, JSON schema `response_format`, `x-goog-api-key` header).
+- `POST /api/v1/assistant/ask` requires `Depends(get_current_user)`, enforces per-user minute + daily Ask Aira quotas (`enforce_assistant_user_quota`), validates optional `household_id` ownership (`owner_user_id == current_user.id`), and checks `_require_production_assistant_access()` (failing closed with `503 assistant_disabled_in_production` whenever `AIRA_ENV="production"` and `AIRA_GEMINI_PUBLIC_ACCESS_MODE="disabled"`, or requiring `X-Aira-Gateway-Token` in `upstream_gateway_enforced` mode). After running authoritative Phase 3 NAQI + Phase 4 rules, it optionally calls Google Gemini Interactions API v1 (`POST https://generativelanguage.googleapis.com/v1/interactions`, default `model="gemini-4-hydrogen"`, `store=False`, JSON schema `response_format`, `x-goog-api-key` header).
 - **Prompt boundaries:** Untrusted `query`, `history`, and `household_summary` have control newlines and `<`/`>` stripped and are enclosed in `<conversation_history>` and `<untrusted_user_query>` tags separate from `<verified_context>`. Sensitive free-text (`practical_constraints`) and indoor zone names are excluded from the prompt.
 - **Post-generation validation (`_validate_explanation`):** Rejects empty answers, ungrounded or mismatched official NAQI numbers (`_OFFICIAL_NAQI_NUMBER_RE`), non-negated medical diagnoses (`_MEDICAL_DIAGNOSIS_RE`), and citywide AQI reduction claims (`_CITYWIDE_AQI_CLAIM_RE`), filtering `highlighted_recommendation_ids` to verified Phase 4 IDs only.
 - **Deterministic fallback:** Any missing key, disabled mode, provider timeout/rate-limit/auth/HTTP error, malformed JSON, or guardrail rejection triggers `_build_deterministic_fallback()` (`mode: "deterministic_fallback"`), preserving authoritative NAQI, recommendations, and up to 3 deterministic action cards.

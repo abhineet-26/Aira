@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BotanicalImage } from '../components/common/BotanicalImage';
 import { MaterialIcon } from '../components/common/MaterialIcon';
 import { useAira } from '../context/AiraContext';
+import { useAuth } from '../context/AuthContext';
 import { ASSETS } from '../data/mockData';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import { assistantService } from '../services/airaService';
@@ -34,8 +35,11 @@ export const AskAiraPage: React.FC = () => {
     householdContextInput,
     purifierBoosted,
     togglePurifierBoost,
+    navigate,
     showToast,
   } = useAira();
+  const { user, authStatus } = useAuth();
+  const authUserId = user?.id ?? null;
 
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     assistantService.getInitialMessages(dataMode)
@@ -58,7 +62,7 @@ export const AskAiraPage: React.FC = () => {
   useEffect(() => {
     setMessages(assistantService.getInitialMessages(dataMode));
     setErrorState(null);
-  }, [dataMode]);
+  }, [dataMode, authUserId]);
 
   const persistMessages = useCallback(
     (next: ChatMessage[]) => {
@@ -72,6 +76,14 @@ export const AskAiraPage: React.FC = () => {
     async (rawQuery: string, appendUserBubble = true) => {
       const trimmed = rawQuery.trim();
       if (!trimmed || isLoading) return;
+      if (isLive && authStatus !== 'authenticated') {
+        setErrorState({
+          message: 'Please sign in under Profile & Settings to use Ask Aira in Live mode.',
+          query: trimmed,
+        });
+        showToast('Sign in required to ask Aira in Live mode');
+        return;
+      }
 
       setErrorState(null);
 
@@ -143,6 +155,7 @@ export const AskAiraPage: React.FC = () => {
       }
     },
     [
+      authStatus,
       dataMode,
       household.householdName,
       household.location,
@@ -153,6 +166,7 @@ export const AskAiraPage: React.FC = () => {
       livingRoomAqi,
       messages,
       persistMessages,
+      showToast,
       station.aqi,
     ]
   );

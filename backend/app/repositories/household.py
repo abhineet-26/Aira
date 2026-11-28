@@ -30,17 +30,22 @@ def _commit_or_rollback(session: Session) -> None:
 
 
 class HouseholdRepository:
-    """SQLAlchemy ORM repository for household profiles, members, and indoor observations."""
+    """SQLAlchemy ORM repository for user-owned household profiles, members, and observations."""
 
     def create_household(
         self,
         session: Session,
         payload: HouseholdCreateRequest,
+        *,
+        owner_user_id: str,
     ) -> HouseholdProfileRecord:
-        record = HouseholdProfileRecord(**payload.model_dump())
+        record = HouseholdProfileRecord(
+            owner_user_id=owner_user_id,
+            **payload.model_dump(),
+        )
         session.add(record)
         _commit_or_rollback(session)
-        loaded = self.get_household(session, record.id)
+        loaded = self.get_household(session, record.id, owner_user_id=owner_user_id)
         if loaded is None:  # pragma: no cover - defensive after successful commit
             return record
         return loaded
@@ -49,10 +54,15 @@ class HouseholdRepository:
         self,
         session: Session,
         household_id: str,
+        *,
+        owner_user_id: str,
     ) -> HouseholdProfileRecord | None:
         stmt = (
             select(HouseholdProfileRecord)
-            .where(HouseholdProfileRecord.id == household_id)
+            .where(
+                HouseholdProfileRecord.id == household_id,
+                HouseholdProfileRecord.owner_user_id == owner_user_id,
+            )
             .options(
                 selectinload(HouseholdProfileRecord.members),
                 selectinload(HouseholdProfileRecord.indoor_observations),
@@ -65,11 +75,13 @@ class HouseholdRepository:
         self,
         session: Session,
         *,
+        owner_user_id: str,
         limit: int = 50,
         offset: int = 0,
     ) -> list[HouseholdProfileRecord]:
         stmt = (
             select(HouseholdProfileRecord)
+            .where(HouseholdProfileRecord.owner_user_id == owner_user_id)
             .options(
                 selectinload(HouseholdProfileRecord.members),
                 selectinload(HouseholdProfileRecord.indoor_observations),
@@ -86,8 +98,10 @@ class HouseholdRepository:
         session: Session,
         household_id: str,
         patch: HouseholdPatchRequest,
+        *,
+        owner_user_id: str,
     ) -> HouseholdProfileRecord | None:
-        record = self.get_household(session, household_id)
+        record = self.get_household(session, household_id, owner_user_id=owner_user_id)
         if record is None:
             return None
 
@@ -98,10 +112,20 @@ class HouseholdRepository:
             record.updated_at = _utc_now()
             _commit_or_rollback(session)
 
-        return self.get_household(session, household_id)
+        return self.get_household(session, household_id, owner_user_id=owner_user_id)
 
-    def delete_household(self, session: Session, household_id: str) -> bool:
-        record = session.get(HouseholdProfileRecord, household_id)
+    def delete_household(
+        self,
+        session: Session,
+        household_id: str,
+        *,
+        owner_user_id: str,
+    ) -> bool:
+        stmt = select(HouseholdProfileRecord).where(
+            HouseholdProfileRecord.id == household_id,
+            HouseholdProfileRecord.owner_user_id == owner_user_id,
+        )
+        record = session.scalars(stmt).first()
         if record is None:
             return False
         session.delete(record)
@@ -113,8 +137,10 @@ class HouseholdRepository:
         session: Session,
         household_id: str,
         payload: HouseholdMemberCreateRequest,
+        *,
+        owner_user_id: str,
     ) -> HouseholdMemberRecord | None:
-        household = session.get(HouseholdProfileRecord, household_id)
+        household = self.get_household(session, household_id, owner_user_id=owner_user_id)
         if household is None:
             return None
         member = HouseholdMemberRecord(
@@ -131,10 +157,17 @@ class HouseholdRepository:
         session: Session,
         household_id: str,
         member_id: str,
+        *,
+        owner_user_id: str,
     ) -> bool:
-        stmt = select(HouseholdMemberRecord).where(
-            HouseholdMemberRecord.id == member_id,
-            HouseholdMemberRecord.household_id == household_id,
+        stmt = (
+            select(HouseholdMemberRecord)
+            .join(HouseholdProfileRecord)
+            .where(
+                HouseholdMemberRecord.id == member_id,
+                HouseholdMemberRecord.household_id == household_id,
+                HouseholdProfileRecord.owner_user_id == owner_user_id,
+            )
         )
         member = session.scalars(stmt).first()
         if member is None:
@@ -148,8 +181,10 @@ class HouseholdRepository:
         session: Session,
         household_id: str,
         payload: IndoorObservationCreateRequest,
+        *,
+        owner_user_id: str,
     ) -> IndoorObservationRecord | None:
-        household = session.get(HouseholdProfileRecord, household_id)
+        household = self.get_household(session, household_id, owner_user_id=owner_user_id)
         if household is None:
             return None
         observation = IndoorObservationRecord(
@@ -166,10 +201,11 @@ class HouseholdRepository:
         session: Session,
         household_id: str,
         *,
+        owner_user_id: str,
         limit: int = 50,
         offset: int = 0,
     ) -> list[IndoorObservationRecord] | None:
-        household = session.get(HouseholdProfileRecord, household_id)
+        household = self.get_household(session, household_id, owner_user_id=owner_user_id)
         if household is None:
             return None
         stmt = (
@@ -190,10 +226,17 @@ class HouseholdRepository:
         session: Session,
         household_id: str,
         observation_id: str,
+        *,
+        owner_user_id: str,
     ) -> bool:
-        stmt = select(IndoorObservationRecord).where(
-            IndoorObservationRecord.id == observation_id,
-            IndoorObservationRecord.household_id == household_id,
+        stmt = (
+            select(IndoorObservationRecord)
+            .join(HouseholdProfileRecord)
+            .where(
+                IndoorObservationRecord.id == observation_id,
+                IndoorObservationRecord.household_id == household_id,
+                HouseholdProfileRecord.owner_user_id == owner_user_id,
+            )
         )
         observation = session.scalars(stmt).first()
         if observation is None:

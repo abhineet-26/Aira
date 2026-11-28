@@ -6,6 +6,7 @@
 import React from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { AiraProvider, useAira } from './context/AiraContext';
+import { AuthProvider } from './context/AuthContext';
 import { AskAiraPage } from './pages/AskAiraPage';
 import { ImpactReceiptsPage } from './pages/ImpactReceiptsPage';
 import { IndoorAirCoachPage } from './pages/IndoorAirCoachPage';
@@ -42,10 +43,12 @@ const ActiveRouteView: React.FC = () => {
 
 export default function App() {
   return (
-    <AiraProvider>
-      <AppShell>
-        <ActiveRouteView />
-      </AppShell>
-    </AiraProvider>
+    <AuthProvider>
+      <AiraProvider>
+        <AppShell>
+          <ActiveRouteView />
+        </AppShell>
+      </AiraProvider>
+    </AuthProvider>
   );
 }

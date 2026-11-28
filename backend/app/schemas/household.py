@@ -19,8 +19,8 @@ OutdoorWindowPreference = Literal["morning", "midday", "evening", "flexible"]
 HOUSEHOLD_SCHEMA_VERSION = "phase5-v1"
 
 DEFAULT_OWNERSHIP_NOTICE = (
-    "Single-workspace unauthenticated access: household profiles stored in this backend "
-    "instance are shared within this workspace without user authentication or tenant isolation."
+    "Authenticated single-owner isolation: household profiles, members, and observations belong "
+    "strictly to the owning authenticated user account (shared household ACLs are disabled in v1)."
 )
 DEFAULT_PRIVACY_NOTICE = (
     "Data minimization policy: store only voluntary air-quality living context, non-clinical "
