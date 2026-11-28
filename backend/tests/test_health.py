@@ -74,6 +74,7 @@ def test_production_hides_openapi_docs() -> None:
     prod_settings = Settings(
         env="production",
         database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
+        cors_origins=["https://app.aira.example"],
         _env_file=None,
     )
     with TestClient(create_app(settings=prod_settings)) as prod_client:

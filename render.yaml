@@ -40,7 +40,11 @@ services:
     plan: starter
     buildCommand: pip install -r requirements.txt
     preDeployCommand: alembic upgrade head
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips="127.0.0.1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16"
+    # Render shares regional private networks across workspace services without a
+    # documented ingress-only CIDR or cryptographic proxy signature; limit Uvicorn
+    # proxy trust to loopback (127.0.0.1) so sibling private services cannot spoof
+    # X-Forwarded-For, and rely on account-keyed Redis rate limits + lockouts.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips="127.0.0.1"
     healthCheckPath: /api/v1/ready
     envVars:
       - key: PYTHON_VERSION
@@ -62,8 +66,9 @@ services:
         value: "true"
       - key: AIRA_RATE_LIMIT_BACKEND
         value: redis
+      # Do not trust broad RFC1918/CGNAT ranges without an isolated ingress proxy.
       - key: AIRA_TRUSTED_PROXY_CIDRS
-        value: '["127.0.0.1/32","10.0.0.0/8","100.64.0.0/10","172.16.0.0/12","192.168.0.0/16"]'
+        value: "[]"
       - key: AIRA_JWT_SECRET
         generateValue: true
       - key: AIRA_JWT_ALGORITHM

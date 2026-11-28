@@ -60,10 +60,20 @@ export function clearUserScopedBrowserCaches(): void {
   }
 }
 
-function readViteEnv(): Record<string, string | undefined> {
+function readViteEnv(): {
+  PROD?: boolean;
+  VITE_API_BASE_URL?: string;
+  VITE_AIRA_DATA_MODE?: string;
+  VITE_AIRA_ALLOW_DEMO_MODE?: string;
+} {
   try {
-    const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
-    return meta?.env ?? {};
+    // Direct static property accesses are required for Vite production env inlining.
+    return {
+      PROD: import.meta.env?.PROD,
+      VITE_API_BASE_URL: import.meta.env?.VITE_API_BASE_URL,
+      VITE_AIRA_DATA_MODE: import.meta.env?.VITE_AIRA_DATA_MODE,
+      VITE_AIRA_ALLOW_DEMO_MODE: import.meta.env?.VITE_AIRA_ALLOW_DEMO_MODE,
+    };
   } catch {
     return {};
   }

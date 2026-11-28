@@ -245,6 +245,7 @@ def test_production_lifespan_never_calls_create_all(
     prod_settings = Settings(
         env="production",
         database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
+        cors_origins=["https://app.aira.example"],
         _env_file=None,
     )
     app = create_app(settings=prod_settings)
@@ -294,15 +295,25 @@ def test_legacy_unowned_data_policy_detects_without_auto_assignment(tmp_path: Pa
         engine.dispose()
 
 
+_CORS_PROD = ["https://app.aira.example"]
+
+
 def test_rate_limit_production_forbids_memory_fallback() -> None:
     pg_url = "postgresql+psycopg://aira:aira@localhost:5432/aira"
     with pytest.raises(ValidationError, match="Per-process memory rate limiting"):
-        Settings(env="production", database_url=pg_url, rate_limit_backend="memory", _env_file=None)
+        Settings(
+            env="production",
+            database_url=pg_url,
+            cors_origins=_CORS_PROD,
+            rate_limit_backend="memory",
+            _env_file=None,
+        )
 
     with pytest.raises(ValidationError, match="AIRA_REDIS_URL is required"):
         Settings(
             env="production",
             database_url=pg_url,
+            cors_origins=_CORS_PROD,
             distributed_rate_limit_enabled=True,
             redis_url=None,
             _env_file=None,
@@ -322,6 +333,7 @@ def test_rate_limit_production_forbids_memory_fallback() -> None:
         Settings(
             env="production",
             database_url=pg_url,
+            cors_origins=_CORS_PROD,
             redis_url="redis://127.0.0.1:6399/0",
             distributed_rate_limit_enabled=True,
             _env_file=None,
@@ -398,6 +410,7 @@ def test_postgres_migrations_constraints_and_api_smoke_in_ci() -> None:
     prod_pg_settings = Settings(
         env="production",
         database_url=pg_url,
+        cors_origins=["https://app.aira.example"],
         _env_file=None,
     )
     with TestClient(create_app(settings=prod_pg_settings)) as prod_client:
@@ -418,6 +431,7 @@ def test_redis_distributed_rate_limiter_in_ci() -> None:
             env="production",
             database_url=os.environ.get("AIRA_TEST_POSTGRES_URL")
             or "postgresql+psycopg://aira:aira@localhost:5432/aira",
+            cors_origins=["https://app.aira.example"],
             redis_url=redis_url,
             distributed_rate_limit_enabled=True,
             _env_file=None,
@@ -521,7 +535,7 @@ def _parse_yaml_subset(text: str) -> dict[str, object]:
     return parsed
 
 
-def test_production_enforces_postgresql_unconditionally(tmp_path: Path) -> None:
+def test_production_enforces_postgresql_and_https_cors_unconditionally(tmp_path: Path) -> None:
     # Supported URIs normalize postgres:// and postgresql:// -> postgresql+psycopg://
     assert (
         normalize_database_url("postgres://user:pass@dpg-123:5432/aira")
@@ -533,9 +547,11 @@ def test_production_enforces_postgresql_unconditionally(tmp_path: Path) -> None:
     )
     assert normalize_database_url("sqlite:///./data/aira.db") == "sqlite:///./data/aira.db"
 
+    pg_url = "postgres://aira_user:secret@dpg-xyz.singapore-postgres.render.com/aira"
     pg_settings = Settings(
         env="production",
-        database_url="postgres://aira_user:secret@dpg-xyz.singapore-postgres.render.com/aira",
+        database_url=pg_url,
+        cors_origins=["https://app.aira.example"],
         _env_file=None,
     )
     assert pg_settings.database_url.startswith("postgresql+psycopg://")
@@ -549,7 +565,11 @@ def test_production_enforces_postgresql_unconditionally(tmp_path: Path) -> None:
         "sqlite:///:memory:",
     ]
     for candidate in sqlite_candidates:
-        kwargs: dict[str, object] = {"env": "production", "_env_file": None}
+        kwargs: dict[str, object] = {
+            "env": "production",
+            "cors_origins": ["https://app.aira.example"],
+            "_env_file": None,
+        }
         if candidate is not None:
             kwargs["database_url"] = candidate
         with pytest.raises(ValidationError, match="PostgreSQL AIRA_DATABASE_URL"):
@@ -559,6 +579,7 @@ def test_production_enforces_postgresql_unconditionally(tmp_path: Path) -> None:
     constructed_sqlite = Settings.model_construct(
         env="production",
         database_url="sqlite:///:memory:",
+        cors_origins=["https://app.aira.example"],
     )
     assert constructed_sqlite.is_postgresql is False
     with pytest.raises(RuntimeError, match="PostgreSQL AIRA_DATABASE_URL"):
@@ -569,7 +590,37 @@ def test_production_enforces_postgresql_unconditionally(tmp_path: Path) -> None:
         with pytest.raises(ValidationError):
             Settings(env="development", database_url=bad_url, _env_file=None)
         with pytest.raises(ValidationError):
-            Settings(env="production", database_url=bad_url, _env_file=None)
+            Settings(
+                env="production",
+                database_url=bad_url,
+                cors_origins=["https://app.aira.example"],
+                _env_file=None,
+            )
+
+    # Production MUST explicitly set HTTPS non-localhost CORS origins (never silent localhost defaults)
+    with pytest.raises(ValidationError, match="AIRA_CORS_ORIGINS must be explicitly configured"):
+        Settings(env="production", database_url=pg_url, _env_file=None)
+
+    for bad_origin in (
+        [],
+        ["http://localhost:5173"],
+        ["http://127.0.0.1:3000"],
+        ["https://localhost:5173"],
+        ["http://app.aira.example"],
+        ["https://app.aira.example/path"],
+    ):
+        with pytest.raises(ValidationError, match="AIRA_CORS_ORIGINS"):
+            Settings(env="production", database_url=pg_url, cors_origins=bad_origin, _env_file=None)
+
+    # Mismatched CSRF cookie domain against production frontend origin rejected at startup
+    with pytest.raises(ValidationError, match="AIRA_AUTH_CSRF_COOKIE_DOMAIN"):
+        Settings(
+            env="production",
+            database_url=pg_url,
+            cors_origins=["https://app.aira.example"],
+            auth_csrf_cookie_domain="otherdomain.example",
+            _env_file=None,
+        )
 
     # SameSite=none without Secure cookie is rejected
     with pytest.raises(ValidationError, match="AIRA_AUTH_COOKIE_SECURE"):
@@ -581,140 +632,165 @@ def test_production_enforces_postgresql_unconditionally(tmp_path: Path) -> None:
         )
 
 
-def test_trusted_proxy_and_client_ip_spoofing_protection(tmp_path: Path) -> None:
+def test_integrated_uvicorn_proxy_middleware_and_rate_limit_architecture(tmp_path: Path) -> None:
+    """Exercise the real Uvicorn ProxyHeadersMiddleware + FastAPI extraction + account throttling together."""
     import asyncio
-    from starlette.requests import Request
     from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
-    from app.api.deps import extract_client_key
+    from app.core.rate_limit import InMemoryRateLimiter
 
-    # Reject unsafe wildcards or invalid CIDRs in trusted_proxy_cidrs
+    async def _asgi_post(asgi_app, *, peer_ip: str, headers: dict[str, str], payload: dict[str, object]) -> tuple[int, dict[str, object]]:
+        import json as _json
+
+        body_bytes = _json.dumps(payload).encode("utf-8")
+        raw_headers = [
+            (k.lower().encode("latin1"), v.encode("latin1")) for k, v in headers.items()
+        ]
+        raw_headers.extend(
+            [
+                (b"host", b"api.aira.example"),
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body_bytes)).encode("latin1")),
+            ]
+        )
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/v1/auth/login",
+            "raw_path": b"/api/v1/auth/login",
+            "query_string": b"",
+            "headers": raw_headers,
+            "client": (peer_ip, 45000),
+            "server": ("api.aira.example", 443),
+        }
+        sent = False
+
+        async def _receive():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body_bytes, "more_body": False}
+            return {"type": "http.disconnect"}
+
+        status_code = 500
+        resp_chunks: list[bytes] = []
+
+        async def _send(msg):
+            nonlocal status_code
+            if msg["type"] == "http.response.start":
+                status_code = int(msg["status"])
+            elif msg["type"] == "http.response.body":
+                resp_chunks.append(msg.get("body", b""))
+
+        await asgi_app(scope, _receive, _send)
+        return status_code, _json.loads(b"".join(resp_chunks).decode("utf-8"))
+
+    # 1. Prove WHY broad 10.0.0.0/8 trust allows sibling private-network services on Render to spoof
+    #    X-Forwarded-For BEFORE FastAPI even runs (reproducing the multi-layer trust flaw).
+    broad_settings = Settings(
+        env="test",
+        database_url=f"sqlite:///{tmp_path / 'broad_proxy.db'}",
+        trusted_proxy_cidrs=["10.0.0.0/8"],
+        auth_rate_limit_per_minute=2,
+        login_max_failed_attempts=20,
+        _env_file=None,
+    )
+    broad_app = create_app(settings=broad_settings)
+    with TestClient(broad_app):  # initialize lifespan cleanly
+        pass
+    # Keep fresh app initialized with lifespan manually via TestClient context
+    with TestClient(broad_app):
+        broad_wrapped = ProxyHeadersMiddleware(broad_app, trusted_hosts="10.0.0.0/8")
+        # A sibling workspace service (10.20.30.50) rotating X-Forwarded-For evades IP rate limits
+        for spoof_idx in range(1, 4):
+            status_c, _ = asyncio.run(
+                _asgi_post(
+                    broad_wrapped,
+                    peer_ip="10.20.30.50",
+                    headers={"X-Forwarded-For": f"203.0.113.{spoof_idx}"},
+                    payload={"email": f"u{spoof_idx}@example.com", "password": "wrong-password-123"},
+                )
+            )
+            assert status_c == 401
+
+    # 2. Hardened Render config: Uvicorn trusts ONLY loopback (127.0.0.1) and FastAPI
+    #    trusted_proxy_cidrs=[]: a sibling service at 10.20.30.50 spoofing X-Forwarded-For,
+    #    True-Client-IP, and CF-Connecting-IP CANNOT change client key OR evade rate limits!
+    hardened_settings = Settings(
+        env="test",
+        database_url=f"sqlite:///{tmp_path / 'hardened_proxy.db'}",
+        trusted_proxy_cidrs=[],
+        auth_rate_limit_per_minute=2,
+        login_max_failed_attempts=10,
+        _env_file=None,
+    )
+    hardened_app = create_app(settings=hardened_settings)
+    with TestClient(hardened_app):
+        hardened_app.state.rate_limiter = InMemoryRateLimiter()
+        hardened_wrapped = ProxyHeadersMiddleware(hardened_app, trusted_hosts="127.0.0.1")
+
+        # Attempt 1 & 2 from 10.20.30.50 with different forged headers share peer key 10.20.30.50 -> 3rd hits 429
+        for i in range(1, 3):
+            sc, _ = asyncio.run(
+                _asgi_post(
+                    hardened_wrapped,
+                    peer_ip="10.20.30.50",
+                    headers={
+                        "X-Forwarded-For": f"198.18.0.{i}",
+                        "True-Client-IP": f"1.1.1.{i}",
+                        "CF-Connecting-IP": f"8.8.8.{i}",
+                    },
+                    payload={"email": f"acct{i}@example.com", "password": "wrong-password-123"},
+                )
+            )
+            assert sc == 401
+
+        blocked_sc, blocked_body = asyncio.run(
+            _asgi_post(
+                hardened_wrapped,
+                peer_ip="10.20.30.50",
+                headers={
+                    "X-Forwarded-For": "198.18.0.99",
+                    "True-Client-IP": "9.9.9.9",
+                },
+                payload={"email": "acct3@example.com", "password": "wrong-password-123"},
+            )
+        )
+        assert blocked_sc == 429
+        assert blocked_body["code"] == "rate_limit_exceeded"
+
+        # Even if caller rotates real peer IPs (10.20.31.1..3), per-account limit still throttles!
+        for i in range(1, 3):
+            sc, _ = asyncio.run(
+                _asgi_post(
+                    hardened_wrapped,
+                    peer_ip=f"10.20.31.{i}",
+                    headers={"X-Forwarded-For": f"203.0.113.{i}"},
+                    payload={"email": "victim@example.com", "password": "wrong-password-123"},
+                )
+            )
+            assert sc == 401
+        acct_blocked_sc, acct_blocked_body = asyncio.run(
+            _asgi_post(
+                hardened_wrapped,
+                peer_ip="10.20.31.99",
+                headers={"X-Forwarded-For": "203.0.113.99"},
+                payload={"email": "victim@example.com", "password": "wrong-password-123"},
+            )
+        )
+        assert acct_blocked_sc == 429
+        assert acct_blocked_body["code"] == "rate_limit_exceeded"
+
+    # 3. Verify rejecting unsafe CIDR wildcards in trusted_proxy_cidrs
     for bad_cidr in (["*"], ["0.0.0.0/0"], ["::/0"], ["not-a-cidr"]):
         with pytest.raises(ValidationError):
             Settings(trusted_proxy_cidrs=bad_cidr, _env_file=None)
 
-    # 1. Direct untrusted peer cannot spoof X-Forwarded-For or True-Client-IP
-    untrusted_app = create_app(
-        settings=Settings(
-            env="test",
-            database_url=f"sqlite:///{tmp_path / 'ip_untrusted.db'}",
-            trusted_proxy_cidrs=["10.0.0.0/8"],
-            _env_file=None,
-        )
-    )
-    direct_req = Request(
-        {
-            "type": "http",
-            "method": "POST",
-            "path": "/api/v1/auth/login",
-            "headers": [
-                (b"x-forwarded-for", b"9.9.9.9, 8.8.8.8"),
-                (b"true-client-ip", b"1.1.1.1"),
-                (b"cf-connecting-ip", b"4.4.4.4"),
-            ],
-            "client": ("198.51.100.10", 54321),
-            "app": untrusted_app,
-        }
-    )
-    assert extract_client_key(direct_req) == "198.51.100.10"
-
-    # 2. Trusted Render internal proxy strips right-to-left skipping trusted CIDRs;
-    #    attacker-spoofed leftmost X-Forwarded-For and forged True-Client-IP are ignored!
-    proxy_settings = Settings(
-        env="test",
-        database_url=f"sqlite:///{tmp_path / 'ip_trusted.db'}",
-        trusted_proxy_cidrs=["127.0.0.1/32", "10.0.0.0/8", "100.64.0.0/10"],
-        _env_file=None,
-    )
-    proxy_app = create_app(settings=proxy_settings)
-    proxied_req = Request(
-        {
-            "type": "http",
-            "method": "POST",
-            "path": "/api/v1/auth/login",
-            "headers": [
-                (b"x-forwarded-for", b"9.9.9.9, 203.0.113.77, 10.20.30.41"),
-                (b"true-client-ip", b"5.5.5.5"),
-            ],
-            "client": ("10.20.30.40", 44321),
-            "app": proxy_app,
-        }
-    )
-    assert extract_client_key(proxied_req) == "203.0.113.77"
-
-    # Malformed XFF token stops right-to-left walk without trusting left value
-    malformed_req = Request(
-        {
-            "type": "http",
-            "method": "POST",
-            "path": "/api/v1/auth/login",
-            "headers": [(b"x-forwarded-for", b"9.9.9.9, not-an-ip, 10.20.30.41")],
-            "client": ("10.20.30.40", 44321),
-            "app": proxy_app,
-        }
-    )
-    assert extract_client_key(malformed_req) == "10.20.30.41"
-
-    # 3. Uvicorn ProxyHeadersMiddleware configured with narrow Render CIDRs preserves HTTPS scheme
-    #    and ignores spoofed leftmost X-Forwarded-For
-    captured_scope: dict[str, object] = {}
-
-    async def _capture_app(scope, receive, send) -> None:
-        captured_scope.update(scope)
-
-    proxy_mw = ProxyHeadersMiddleware(
-        _capture_app,
-        trusted_hosts="127.0.0.1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16",
-    )
-
-    async def _noop_recv():
-        return {"type": "http.request"}
-
-    async def _noop_send(_msg):
-        pass
-
-    asyncio.run(
-        proxy_mw(
-            {
-                "type": "http",
-                "scheme": "http",
-                "client": ("100.64.1.20", 12345),
-                "headers": [
-                    (b"x-forwarded-proto", b"https"),
-                    (b"x-forwarded-for", b"9.9.9.9, 203.0.113.88, 10.0.0.9"),
-                ],
-            },
-            _noop_recv,
-            _noop_send,
-        )
-    )
-    assert captured_scope["scheme"] == "https"
-    assert captured_scope["client"][0] == "203.0.113.88"  # type: ignore[index]
-
-    # 4. Login rate limit bucket cannot be evaded by rotating X-Forwarded-For headers from untrusted client
-    with TestClient(proxy_app) as client:
-        proxy_app.state.settings.auth_rate_limit_per_minute = 2
-        r1 = client.post(
-            "/api/v1/auth/login",
-            headers={"X-Forwarded-For": "198.18.0.1"},
-            json={"email": "missing@example.com", "password": "wrong-password-123"},
-        )
-        r2 = client.post(
-            "/api/v1/auth/login",
-            headers={"X-Forwarded-For": "198.18.0.2"},
-            json={"email": "missing@example.com", "password": "wrong-password-123"},
-        )
-        r3 = client.post(
-            "/api/v1/auth/login",
-            headers={"X-Forwarded-For": "198.18.0.3"},
-            json={"email": "missing@example.com", "password": "wrong-password-123"},
-        )
-        assert r1.status_code == 401 and r2.status_code == 401
-        assert r3.status_code == 429
-        assert r3.json()["code"] == "rate_limit_exceeded"
-
 
 def test_render_blueprint_schema_and_proxy_topology() -> None:
-    """Validate structured YAML schema, service cross-references, proxy CIDRs, and cookie config."""
+    """Validate structured YAML schema, service cross-references, loopback proxy, and cookie config."""
     raw = (_BACKEND_ROOT.parent / "render.yaml").read_text(encoding="utf-8")
     spec = _parse_yaml_subset(raw)
     assert set(spec.keys()) == {"databases", "services"}
@@ -751,9 +827,9 @@ def test_render_blueprint_schema_and_proxy_topology() -> None:
     assert api_svc["healthCheckPath"] == "/api/v1/ready"
     start_cmd = str(api_svc["startCommand"])
     assert "uvicorn app.main:app --host 0.0.0.0 --port $PORT" in start_cmd
-    assert "--forwarded-allow-ips='*'" not in start_cmd
-    assert '--forwarded-allow-ips="*"' not in start_cmd
-    assert "127.0.0.1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16" in start_cmd
+    assert '--forwarded-allow-ips="127.0.0.1"' in start_cmd
+    assert "10.0.0.0/8" not in start_cmd
+    assert "100.64.0.0/10" not in start_cmd
 
     api_envs = {e["key"]: e for e in api_svc["envVars"] if isinstance(e, dict)}  # type: ignore[index]
     assert api_envs["AIRA_ENV"]["value"] == "production"
@@ -766,13 +842,13 @@ def test_render_blueprint_schema_and_proxy_topology() -> None:
         "name": "aira-redis",
         "property": "connectionString",
     }
+    assert api_envs["AIRA_TRUSTED_PROXY_CIDRS"]["value"] == "[]"
     assert api_envs["AIRA_AUTH_COOKIE_SECURE"]["value"] == "true"
     assert api_envs["AIRA_AUTH_COOKIE_SAMESITE"]["value"] == "lax"
     assert "AIRA_AUTH_COOKIE_DOMAIN" not in api_envs  # Refresh cookie must stay host-only
     assert api_envs["AIRA_AUTH_CSRF_COOKIE_DOMAIN"].get("sync") is False
     assert api_envs["AIRA_CORS_ORIGINS"].get("sync") is False
     assert api_envs["AIRA_GEMINI_PUBLIC_ACCESS_MODE"]["value"] == "disabled"
-    # Verify AIRA_TRUSTED_PROXY_CIDRS parses cleanly under Settings validation
     Settings(trusted_proxy_cidrs=api_envs["AIRA_TRUSTED_PROXY_CIDRS"]["value"], _env_file=None)
 
     web_svc = svc_by_name["aira-web"]

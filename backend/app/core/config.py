@@ -3,6 +3,7 @@ import ipaddress
 import json
 import re
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -246,6 +247,40 @@ class Settings(BaseSettings):
                     "AIRA_ENV='production' requires a PostgreSQL AIRA_DATABASE_URL; "
                     "SQLite and ephemeral local databases are prohibited in production."
                 )
+            if "cors_origins" not in self.model_fields_set or not self.cors_origins:
+                raise ValueError(
+                    "AIRA_CORS_ORIGINS must be explicitly configured with HTTPS frontend "
+                    "origin(s) in production; localhost defaults are disallowed."
+                )
+            parsed_hosts: list[str] = []
+            for origin in self.cors_origins:
+                parsed = urlsplit(origin)
+                host = (parsed.hostname or "").lower()
+                if (
+                    parsed.scheme != "https"
+                    or not parsed.netloc
+                    or not host
+                    or parsed.path not in ("", "/")
+                    or parsed.query
+                    or parsed.fragment
+                    or host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+                    or host.endswith(".local")
+                    or host.endswith(".localhost")
+                ):
+                    raise ValueError(
+                        f"Production AIRA_CORS_ORIGINS entry '{origin}' must be an explicit HTTPS "
+                        "non-localhost origin without path or query."
+                    )
+                parsed_hosts.append(host)
+            if self.auth_csrf_cookie_domain is not None:
+                csrf_domain = self.auth_csrf_cookie_domain
+                if not all(
+                    h == csrf_domain or h.endswith(f".{csrf_domain}") for h in parsed_hosts
+                ):
+                    raise ValueError(
+                        "AIRA_AUTH_CSRF_COOKIE_DOMAIN must match or be a parent domain of every "
+                        "configured production AIRA_CORS_ORIGINS host."
+                    )
         if self.auth_cookie_samesite == "none" and not self.effective_auth_cookie_secure:
             raise ValueError(
                 "AIRA_AUTH_COOKIE_SAMESITE='none' requires AIRA_AUTH_COOKIE_SECURE=true."

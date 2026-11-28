@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.rate_limit import RateLimitBackend, build_rate_limiter
-from app.core.security import decode_access_token, resolve_jwt_secret
+from app.core.security import decode_access_token, hash_token, resolve_jwt_secret
 from app.db.models import UserRecord
 from app.db.session import get_db
 from app.repositories.auth import AuthRepository
@@ -147,6 +147,25 @@ def enforce_auth_rate_limit(request: Request) -> None:
         raise AppError(
             code="rate_limit_exceeded",
             message="Too many authentication requests. Please wait before trying again.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            details={"retry_after_seconds": decision.retry_after_seconds},
+        )
+
+
+def enforce_account_auth_rate_limit(request: Request, *, email: str, action: str) -> None:
+    """Apply non-spoofable per-account rate limiting independent of forwarded IP headers."""
+    settings = require_auth_configured(request)
+    limiter = get_rate_limiter(request)
+    acct_hash = hash_token(email.strip().lower())[:24]
+    decision = limiter.check_and_increment(
+        key=f"auth:acct:{action}:{acct_hash}",
+        limit=settings.auth_rate_limit_per_minute,
+        window_seconds=60,
+    )
+    if not decision.allowed:
+        raise AppError(
+            code="rate_limit_exceeded",
+            message="Too many authentication requests for this account. Please wait before trying again.",
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             details={"retry_after_seconds": decision.retry_after_seconds},
         )

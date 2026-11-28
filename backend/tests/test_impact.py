@@ -737,6 +737,7 @@ def test_impact_api_fails_closed_in_production(tmp_path: Path) -> None:
         Settings(
             env="production",
             database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
+            cors_origins=["https://app.aira.example"],
             enable_unauthenticated_impact_api=True,
             _env_file=None,
         )
@@ -744,6 +745,7 @@ def test_impact_api_fails_closed_in_production(tmp_path: Path) -> None:
     prod_settings = Settings(
         env="production",
         database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
+        cors_origins=["https://app.aira.example"],
         _env_file=None,
     )
     prod_app = create_app(settings=prod_settings)

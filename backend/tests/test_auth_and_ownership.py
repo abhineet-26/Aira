@@ -550,13 +550,26 @@ def test_production_authenticated_mode_and_fail_closed_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pg_dummy_url = "postgresql+psycopg://aira:aira@localhost:5432/aira"
+    prod_cors = ["https://app.aira.example"]
 
     # Weak JWT secret rejected in production
     with pytest.raises(ValidationError, match="AIRA_JWT_SECRET"):
-        Settings(env="production", database_url=pg_dummy_url, jwt_secret="short-secret", _env_file=None)
+        Settings(
+            env="production",
+            database_url=pg_dummy_url,
+            cors_origins=prod_cors,
+            jwt_secret="short-secret",
+            _env_file=None,
+        )
 
     with pytest.raises(ValidationError, match="AIRA_AUTH_COOKIE_SECURE"):
-        Settings(env="production", database_url=pg_dummy_url, auth_cookie_secure=False, _env_file=None)
+        Settings(
+            env="production",
+            database_url=pg_dummy_url,
+            cors_origins=prod_cors,
+            auth_cookie_secure=False,
+            _env_file=None,
+        )
 
     # Configured production app enables auth + household + impact ONLY behind real auth/ACLs
     eng = create_db_engine(f"sqlite:///{tmp_path / 'prod_auth.db'}")
@@ -567,6 +580,7 @@ def test_production_authenticated_mode_and_fail_closed_boundaries(
     prod_settings = Settings(
         env="production",
         database_url=pg_dummy_url,
+        cors_origins=prod_cors,
         jwt_secret="super-secure-production-jwt-secret-key-2026",
         _env_file=None,
     )
@@ -613,6 +627,7 @@ def test_stage1b_postgres_migration_and_cross_user_idempotency_in_ci() -> None:
     settings = Settings(
         env="production",
         database_url=pg_url,
+        cors_origins=["https://app.aira.example"],
         jwt_secret="postgres-ci-production-jwt-secret-key-2026",
         redis_url=os.environ.get("AIRA_TEST_REDIS_URL") or None,
         distributed_rate_limit_enabled=bool(os.environ.get("AIRA_TEST_REDIS_URL")),

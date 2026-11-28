@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
+    enforce_account_auth_rate_limit,
     enforce_auth_rate_limit,
     get_current_user,
     get_email_provider,
@@ -122,6 +123,7 @@ def login_account(
     db: Session = Depends(get_db),
 ) -> AuthSessionResponse:
     settings = require_auth_configured(request)
+    enforce_account_auth_rate_limit(request, email=payload.email, action="login")
     jwt_secret = resolve_jwt_secret(settings, request.app.state)
     session_payload, raw_refresh, csrf_token = _service.login(
         db,
@@ -244,6 +246,9 @@ def resend_verification(
     db: Session = Depends(get_db),
 ) -> AuthMessageResponse:
     settings = require_auth_configured(request)
+    enforce_account_auth_rate_limit(
+        request, email=payload.email, action="resend_verification"
+    )
     email_provider = get_email_provider(request)
     _service.resend_verification(
         db,
@@ -269,6 +274,7 @@ def request_password_reset(
     db: Session = Depends(get_db),
 ) -> AuthMessageResponse:
     settings = require_auth_configured(request)
+    enforce_account_auth_rate_limit(request, email=payload.email, action="password_reset")
     email_provider = get_email_provider(request)
     _service.request_password_reset(
         db,

@@ -874,11 +874,14 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path, monkeypatc
     snapshot, _, _ = _build_context()
     env_service = _StubEnvService(snapshot=snapshot)
 
+    prod_cors = ["https://app.aira.example"]
+
     # 1. Production with upstream_gateway_enforced requires >=16-char gateway token at Settings validation
     with pytest.raises(ValidationError, match="AIRA_ASSISTANT_GATEWAY_TOKEN"):
         Settings(
             env="production",
             database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
+            cors_origins=prod_cors,
             gemini_public_access_mode="upstream_gateway_enforced",
             assistant_gateway_token="too-short",
             _env_file=None,
@@ -889,6 +892,7 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path, monkeypatc
     prod_disabled = Settings(
         env="production",
         database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
+        cors_origins=prod_cors,
         gemini_api_key=_TEST_GEMINI_SECRET,
         _env_file=None,
     )
@@ -916,6 +920,7 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path, monkeypatc
     prod_gateway = Settings(
         env="production",
         database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
+        cors_origins=prod_cors,
         gemini_api_key=_TEST_GEMINI_SECRET,
         gemini_public_access_mode="upstream_gateway_enforced",
         assistant_gateway_token="gateway-secret-token-123456",
