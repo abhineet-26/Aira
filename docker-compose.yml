@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aira-postgres
+    environment:
+      POSTGRES_DB: ${AIRA_POSTGRES_DB:-aira}
+      POSTGRES_USER: ${AIRA_POSTGRES_USER:-aira}
+      POSTGRES_PASSWORD: ${AIRA_POSTGRES_PASSWORD:-aira_dev_only}
+    ports:
+      - "${AIRA_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - aira_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AIRA_POSTGRES_USER:-aira} -d ${AIRA_POSTGRES_DB:-aira}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: aira-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${AIRA_REDIS_PORT:-6379}:6379"
+    volumes:
+      - aira_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    profiles: ["app"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: aira-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      AIRA_ENV: ${AIRA_ENV:-development}
+      AIRA_LOG_LEVEL: ${AIRA_LOG_LEVEL:-INFO}
+      AIRA_DATABASE_URL: postgresql+psycopg://${AIRA_POSTGRES_USER:-aira}:${AIRA_POSTGRES_PASSWORD:-aira_dev_only}@postgres:5432/${AIRA_POSTGRES_DB:-aira}
+      AIRA_REDIS_URL: redis://redis:6379/0
+      AIRA_RATE_LIMIT_BACKEND: redis
+      AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED: "false"
+      AIRA_CORS_ORIGINS: ${AIRA_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
+
+volumes:
+  aira_postgres_data:
+  aira_redis_data:

@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = True
 
     database_url: str = "sqlite:///./data/aira.db"
+    redis_url: str | None = None
+    distributed_rate_limit_enabled: bool = False
+    rate_limit_backend: Literal["auto", "memory", "redis"] = "auto"
 
     # Environmental data provider settings
     provider_timeout_seconds: float = Field(default=8.0, gt=0.0, le=60.0)
@@ -124,6 +127,18 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "AIRA_ASSISTANT_GATEWAY_TOKEN (>=16 chars) is required in production when "
                     "AIRA_GEMINI_PUBLIC_ACCESS_MODE='upstream_gateway_enforced'."
+                )
+        if self.env == "production":
+            if self.rate_limit_backend == "memory":
+                raise ValueError(
+                    "Per-process memory rate limiting cannot be configured in production; "
+                    "configure AIRA_REDIS_URL with Redis rate limiting."
+                )
+            has_redis = bool(self.redis_url and self.redis_url.strip())
+            if self.distributed_rate_limit_enabled and not has_redis:
+                raise ValueError(
+                    "AIRA_REDIS_URL is required in production when "
+                    "AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED=true; refusing per-process memory fallback."
                 )
         return self
 

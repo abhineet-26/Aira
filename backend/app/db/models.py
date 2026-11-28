@@ -245,7 +245,7 @@ class ImpactEventRecord(Base):
         Index("ix_impact_events_local_date", "local_date"),
         Index("ix_impact_events_domain_occurred", "action_domain", "occurred_at"),
         Index("ix_impact_events_household_occurred", "household_id", "occurred_at"),
-        CheckConstraint("confirmed_completed = 1", name="ck_impact_events_confirmed_only"),
+        CheckConstraint("confirmed_completed IS TRUE", name="ck_impact_events_confirmed_only"),
         CheckConstraint(
             "action_domain IN ('exposure_protection', 'emissions_reduction')",
             name="ck_impact_events_action_domain",

@@ -39,7 +39,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         engine = create_db_engine(resolved_settings.database_url)
-        init_db(engine)
+        if resolved_settings.env == "production":
+            # Production must never execute runtime create_all() or race DDL across workers.
+            # Schema upgrades run out-of-band via `alembic upgrade head` before app startup.
+            logger.info(
+                "Skipping runtime schema DDL in production; run Alembic migrations before startup"
+            )
+        else:
+            init_db(engine)
         http_client = httpx2.AsyncClient(
             headers={"User-Agent": "AiraCleanAirCompanion/0.1"},
             follow_redirects=False,

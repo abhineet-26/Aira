@@ -35,14 +35,24 @@ def create_db_engine(database_url: str) -> Engine:
         engine_kwargs["connect_args"] = {"check_same_thread": False}
         if not url.database or url.database == ":memory:":
             engine_kwargs["poolclass"] = StaticPool
+    else:
+        # Connection pool safeguards for PostgreSQL multi-worker deployments
+        engine_kwargs["pool_recycle"] = 1800
+        engine_kwargs["pool_size"] = 10
+        engine_kwargs["max_overflow"] = 20
 
     engine = create_engine(database_url, **engine_kwargs)
 
     if url.drivername.startswith("sqlite"):
+        is_memory = not url.database or url.database == ":memory:"
+
         @event.listens_for(engine, "connect")
         def _set_sqlite_pragmas(dbapi_connection: object, _connection_record: object) -> None:
             cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            if not is_memory:
+                cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()
 
     return engine
