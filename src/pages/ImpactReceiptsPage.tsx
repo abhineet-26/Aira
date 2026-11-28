@@ -8,6 +8,13 @@ import {
   INITIAL_WEEKLY_RHYTHM,
 } from '../data/mockData';
 import type { ImpactReceiptItem, WeeklyRhythmBar } from '../types/aira';
+import {
+  assessCommuteQuantificationReadiness,
+  buildImpactRequestFromFormState,
+  createInitialImpactFormState,
+  ImpactLoggerFormState,
+  resetImpactFormForEventType,
+} from '../services/impactForm';
 import type {
   BackendClientContextTag,
   BackendCommuteReplacementMode,
@@ -59,34 +66,28 @@ export const ImpactReceiptsPage: React.FC = () => {
   );
   const [selectedLiveDate, setSelectedLiveDate] = useState<string | null>(null);
 
-  // Confirmed-Action Logger state (Live mode only; never auto-confirms)
+  // Confirmed-Action Logger state (Live mode only; zero fabricated defaults)
   const [logOpen, setLogOpen] = useState(false);
-  const [confirmedCompleted, setConfirmedCompleted] = useState(false);
-  const [eventType, setEventType] = useState<BackendImpactEventType>('commute_mode_shift');
-  const [indoorActionKind, setIndoorActionKind] =
-    useState<BackendIndoorActionKind>('ran_hepa_purifier');
-  const [windowShiftKind, setWindowShiftKind] =
-    useState<BackendWindowShiftKind>('shifted_outdoor_exercise');
-  const [shiftedMinutes, setShiftedMinutes] = useState<string>('45');
-  const [protectionMeasure, setProtectionMeasure] =
-    useState<BackendProtectionMeasureKind>('wore_n95_or_kn95_mask');
-  const [replacementMode, setReplacementMode] =
-    useState<BackendCommuteReplacementMode>('walk');
-  const [displacedMode, setDisplacedMode] =
-    useState<BackendDisplacedVehicleMode>('petrol_hatchback');
-  const [distanceKm, setDistanceKm] = useState<string>('4.5');
-  const [idlingContext, setIdlingContext] =
-    useState<BackendIdlingContextKind>('traffic_signal_engine_off');
-  const [durationMinutes, setDurationMinutes] = useState<string>('30');
-  const [clientContextTag, setClientContextTag] =
-    useState<BackendClientContextTag>('quick_log');
+  const [formState, setFormState] = useState<ImpactLoggerFormState>(() =>
+    createInitialImpactFormState()
+  );
   const [submittingLog, setSubmittingLog] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Rotate idempotency key only when the user edits form fields after an error or opens fresh
+  // Rotate idempotency key when inputs change so new submissions do not collide with prior events
   const rotateKey = () => setIdempotencyKey(generateIdempotencyKey());
+
+  const commutePreview = useMemo(
+    () =>
+      assessCommuteQuantificationReadiness({
+        replacementMode: formState.replacementMode,
+        displacedMode: formState.displacedMode,
+        distanceKm: formState.distanceKm,
+      }),
+    [formState.replacementMode, formState.displacedMode, formState.distanceKm]
+  );
 
   const activeBars = isLive ? liveImpactRhythm?.bars ?? [] : INITIAL_WEEKLY_RHYTHM;
 
@@ -133,32 +134,6 @@ export const ImpactReceiptsPage: React.FC = () => {
   const handleConfirmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!confirmedCompleted) {
-      setFormError('Please explicitly confirm that you actually completed this action.');
-      return;
-    }
-
-    const parsedDuration =
-      durationMinutes.trim() === '' ? null : Number(durationMinutes);
-    const parsedShifted =
-      shiftedMinutes.trim() === '' ? null : Number(shiftedMinutes);
-    const parsedDistance = distanceKm.trim() === '' ? null : Number(distanceKm);
-
-    if (
-      eventType === 'clean_window_shift' &&
-      (parsedShifted === null || !Number.isFinite(parsedShifted) || parsedShifted < 5 || parsedShifted > 720)
-    ) {
-      setFormError('Shifted minutes must be between 5 and 720.');
-      return;
-    }
-    if (
-      eventType === 'commute_mode_shift' &&
-      parsedDistance !== null &&
-      (!Number.isFinite(parsedDistance) || parsedDistance <= 0 || parsedDistance > 500)
-    ) {
-      setFormError('Distance must be greater than 0 and at most 500 km.');
-      return;
-    }
 
     const tz =
       liveEnv?.resolvedLocation?.timezone ||
@@ -167,27 +142,58 @@ export const ImpactReceiptsPage: React.FC = () => {
         : undefined) ||
       'Asia/Kolkata';
 
+    let payload;
+    try {
+      payload = buildImpactRequestFromFormState(formState, {
+        occurredAt: new Date().toISOString(),
+        timezone: tz,
+        idempotencyKey,
+        householdId: household.backendId ?? null,
+      });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Invalid impact input.');
+      return;
+    }
+
     setSubmittingLog(true);
     try {
       const ok = await logConfirmedImpactEvent({
         confirmedCompleted: true,
-        eventType,
-        occurredAt: new Date().toISOString(),
-        timezone: tz,
-        idempotencyKey,
-        clientContextTag,
-        indoorActionKind,
-        windowShiftKind,
-        shiftedMinutes: parsedShifted,
-        protectionMeasure,
-        replacementMode,
-        displacedMode,
-        distanceKm: parsedDistance,
-        idlingContext,
-        durationMinutes: parsedDuration,
+        eventType: payload.event_type,
+        occurredAt: payload.occurred_at,
+        timezone: payload.timezone ?? tz,
+        householdId: payload.household_id ?? null,
+        idempotencyKey: payload.idempotency_key ?? idempotencyKey,
+        clientContextTag: payload.client_context_tag ?? null,
+        indoorActionKind:
+          payload.event_type === 'indoor_source_control' ? payload.indoor_action_kind : undefined,
+        windowShiftKind:
+          payload.event_type === 'clean_window_shift' ? payload.window_shift_kind : undefined,
+        shiftedMinutes:
+          payload.event_type === 'clean_window_shift' ? payload.shifted_minutes : null,
+        protectionMeasure:
+          payload.event_type === 'mask_or_route_protection'
+            ? payload.protection_measure
+            : undefined,
+        replacementMode:
+          payload.event_type === 'commute_mode_shift' ? payload.replacement_mode : undefined,
+        displacedMode:
+          payload.event_type === 'commute_mode_shift' || payload.event_type === 'idling_avoidance'
+            ? payload.displaced_mode
+            : undefined,
+        distanceKm:
+          payload.event_type === 'commute_mode_shift' ? payload.distance_km ?? null : null,
+        idlingContext:
+          payload.event_type === 'idling_avoidance' ? payload.idling_context : undefined,
+        durationMinutes:
+          payload.event_type === 'indoor_source_control' ||
+          payload.event_type === 'mask_or_route_protection' ||
+          payload.event_type === 'idling_avoidance'
+            ? payload.duration_minutes ?? null
+            : null,
       });
       if (ok) {
-        setConfirmedCompleted(false);
+        setFormState(createInitialImpactFormState());
         setLogOpen(false);
         rotateKey();
       }
@@ -283,7 +289,13 @@ export const ImpactReceiptsPage: React.FC = () => {
                   disabled={impactDisabledInProduction}
                   onClick={() => {
                     setFormError(null);
-                    setLogOpen((prev) => !prev);
+                    setLogOpen((prev) => {
+                      if (!prev) {
+                        setFormState(createInitialImpactFormState());
+                        rotateKey();
+                      }
+                      return !prev;
+                    });
                   }}
                   className="inline-flex items-center gap-1.5 px-space-md py-1.5 rounded-full bg-primary-container text-on-primary font-label-sm text-label-sm hover:bg-secondary transition-colors disabled:opacity-50"
                 >
@@ -446,16 +458,19 @@ export const ImpactReceiptsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-space-md">
               <label className="flex flex-col gap-1">
                 <span className="font-label-sm text-label-sm text-on-surface-variant">
-                  Action Category
+                  Action Category <span className="text-error">*</span>
                 </span>
                 <select
-                  value={eventType}
+                  value={formState.eventType}
                   onChange={(e) => {
-                    setEventType(e.target.value as BackendImpactEventType);
+                    const nextType = e.target.value as BackendImpactEventType | '';
+                    setFormError(null);
+                    setFormState(resetImpactFormForEventType(nextType));
                     rotateKey();
                   }}
                   className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                 >
+                  <option value="">Select completed action category…</option>
                   <option value="commute_mode_shift">Commute Mode Shift (Emissions)</option>
                   <option value="idling_avoidance">Idling Avoidance (Emissions · Unquantified)</option>
                   <option value="clean_window_shift">Clean Window Shift (Exposure)</option>
@@ -464,20 +479,24 @@ export const ImpactReceiptsPage: React.FC = () => {
                 </select>
               </label>
 
-              {eventType === 'indoor_source_control' && (
+              {formState.eventType === 'indoor_source_control' && (
                 <>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Indoor Action
+                      Indoor Action <span className="text-error">*</span>
                     </span>
                     <select
-                      value={indoorActionKind}
+                      value={formState.indoorActionKind}
                       onChange={(e) => {
-                        setIndoorActionKind(e.target.value as BackendIndoorActionKind);
+                        setFormState((prev) => ({
+                          ...prev,
+                          indoorActionKind: e.target.value as BackendIndoorActionKind | '',
+                        }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                     >
+                      <option value="">Select indoor action completed…</option>
                       <option value="ran_hepa_purifier">Ran HEPA Purifier</option>
                       <option value="used_kitchen_exhaust">Used Kitchen Exhaust</option>
                       <option value="closed_windows_high_aqi">Closed Windows (High AQI)</option>
@@ -487,15 +506,16 @@ export const ImpactReceiptsPage: React.FC = () => {
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Duration (minutes, optional)
+                      Duration (minutes · optional metadata, no CO₂ claimed)
                     </span>
                     <input
                       type="number"
                       min="1"
                       max="1440"
-                      value={durationMinutes}
+                      placeholder="Optional (1–1440)"
+                      value={formState.durationMinutes}
                       onChange={(e) => {
-                        setDurationMinutes(e.target.value);
+                        setFormState((prev) => ({ ...prev, durationMinutes: e.target.value }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
@@ -504,20 +524,24 @@ export const ImpactReceiptsPage: React.FC = () => {
                 </>
               )}
 
-              {eventType === 'clean_window_shift' && (
+              {formState.eventType === 'clean_window_shift' && (
                 <>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Window Shift Type
+                      Window Shift Type <span className="text-error">*</span>
                     </span>
                     <select
-                      value={windowShiftKind}
+                      value={formState.windowShiftKind}
                       onChange={(e) => {
-                        setWindowShiftKind(e.target.value as BackendWindowShiftKind);
+                        setFormState((prev) => ({
+                          ...prev,
+                          windowShiftKind: e.target.value as BackendWindowShiftKind | '',
+                        }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                     >
+                      <option value="">Select window shift action…</option>
                       <option value="shifted_outdoor_exercise">Shifted Outdoor Exercise</option>
                       <option value="shifted_errands_or_commute">Shifted Errands or Commute</option>
                       <option value="opened_windows_clean_hour">Opened Windows (Clean Hour)</option>
@@ -526,16 +550,17 @@ export const ImpactReceiptsPage: React.FC = () => {
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Shifted Duration (5–720 mins, required)
+                      Shifted Duration (5–720 mins) <span className="text-error">*</span> · updates hours shifted
                     </span>
                     <input
                       type="number"
                       min="5"
                       max="720"
                       required
-                      value={shiftedMinutes}
+                      placeholder="Enter shifted minutes (5–720)"
+                      value={formState.shiftedMinutes}
                       onChange={(e) => {
-                        setShiftedMinutes(e.target.value);
+                        setFormState((prev) => ({ ...prev, shiftedMinutes: e.target.value }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
@@ -544,20 +569,24 @@ export const ImpactReceiptsPage: React.FC = () => {
                 </>
               )}
 
-              {eventType === 'mask_or_route_protection' && (
+              {formState.eventType === 'mask_or_route_protection' && (
                 <>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Protection Measure
+                      Protection Measure <span className="text-error">*</span>
                     </span>
                     <select
-                      value={protectionMeasure}
+                      value={formState.protectionMeasure}
                       onChange={(e) => {
-                        setProtectionMeasure(e.target.value as BackendProtectionMeasureKind);
+                        setFormState((prev) => ({
+                          ...prev,
+                          protectionMeasure: e.target.value as BackendProtectionMeasureKind | '',
+                        }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                     >
+                      <option value="">Select protection measure used…</option>
                       <option value="wore_n95_or_kn95_mask">Wore N95 / KN95 Mask</option>
                       <option value="chose_lower_traffic_route">Chose Lower-Traffic Route</option>
                       <option value="combined_mask_and_route">Combined Mask + Route</option>
@@ -565,15 +594,16 @@ export const ImpactReceiptsPage: React.FC = () => {
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Duration (minutes, optional)
+                      Duration (minutes · optional metadata, no CO₂ claimed)
                     </span>
                     <input
                       type="number"
                       min="1"
                       max="1440"
-                      value={durationMinutes}
+                      placeholder="Optional (1–1440)"
+                      value={formState.durationMinutes}
                       onChange={(e) => {
-                        setDurationMinutes(e.target.value);
+                        setFormState((prev) => ({ ...prev, durationMinutes: e.target.value }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
@@ -582,20 +612,24 @@ export const ImpactReceiptsPage: React.FC = () => {
                 </>
               )}
 
-              {eventType === 'commute_mode_shift' && (
+              {formState.eventType === 'commute_mode_shift' && (
                 <>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Replacement Mode
+                      Replacement Mode <span className="text-error">*</span> (affects CO₂)
                     </span>
                     <select
-                      value={replacementMode}
+                      value={formState.replacementMode}
                       onChange={(e) => {
-                        setReplacementMode(e.target.value as BackendCommuteReplacementMode);
+                        setFormState((prev) => ({
+                          ...prev,
+                          replacementMode: e.target.value as BackendCommuteReplacementMode | '',
+                        }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                     >
+                      <option value="">Select replacement mode…</option>
                       <option value="walk">Walk (quantified if vehicle + km given)</option>
                       <option value="cycle">Cycle (quantified if vehicle + km given)</option>
                       <option value="suburban_rail">Suburban Rail (quantified if vehicle + km given)</option>
@@ -606,16 +640,20 @@ export const ImpactReceiptsPage: React.FC = () => {
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Displaced Vehicle
+                      Displaced Vehicle (required to quantify CO₂)
                     </span>
                     <select
-                      value={displacedMode}
+                      value={formState.displacedMode}
                       onChange={(e) => {
-                        setDisplacedMode(e.target.value as BackendDisplacedVehicleMode);
+                        setFormState((prev) => ({
+                          ...prev,
+                          displacedMode: e.target.value as BackendDisplacedVehicleMode,
+                        }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                     >
+                      <option value="unspecified">Unspecified (logs honest Unquantified receipt)</option>
                       <option value="small_petrol_car">Small Petrol Car</option>
                       <option value="petrol_hatchback">Petrol Hatchback</option>
                       <option value="diesel_hatchback">Diesel Hatchback</option>
@@ -627,21 +665,21 @@ export const ImpactReceiptsPage: React.FC = () => {
                       <option value="two_wheeler_motorcycle">Two-Wheeler Motorcycle</option>
                       <option value="auto_rickshaw_petrol">Auto Rickshaw (Petrol)</option>
                       <option value="auto_rickshaw_cng">Auto Rickshaw (CNG)</option>
-                      <option value="unspecified">Unspecified (Unquantified)</option>
                     </select>
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Distance (km, 0–500, optional)
+                      Distance km (required to quantify CO₂; leave blank for Unquantified)
                     </span>
                     <input
                       type="number"
                       step="0.1"
                       min="0.1"
                       max="500"
-                      value={distanceKm}
+                      placeholder="Optional (0.1–500 km)"
+                      value={formState.distanceKm}
                       onChange={(e) => {
-                        setDistanceKm(e.target.value);
+                        setFormState((prev) => ({ ...prev, distanceKm: e.target.value }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
@@ -650,20 +688,24 @@ export const ImpactReceiptsPage: React.FC = () => {
                 </>
               )}
 
-              {eventType === 'idling_avoidance' && (
+              {formState.eventType === 'idling_avoidance' && (
                 <>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Idling Context
+                      Idling Context <span className="text-error">*</span>
                     </span>
                     <select
-                      value={idlingContext}
+                      value={formState.idlingContext}
                       onChange={(e) => {
-                        setIdlingContext(e.target.value as BackendIdlingContextKind);
+                        setFormState((prev) => ({
+                          ...prev,
+                          idlingContext: e.target.value as BackendIdlingContextKind | '',
+                        }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                     >
+                      <option value="">Select idling context…</option>
                       <option value="traffic_signal_engine_off">Engine Off at Traffic Signal</option>
                       <option value="pickup_wait_engine_off">Engine Off During Pickup Wait</option>
                       <option value="parking_ac_idle_avoided">Avoided Parked AC Idling</option>
@@ -671,34 +713,45 @@ export const ImpactReceiptsPage: React.FC = () => {
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Vehicle (optional)
+                      Vehicle (optional metadata — idling always logs Unquantified)
                     </span>
                     <select
-                      value={displacedMode}
+                      value={formState.displacedMode}
                       onChange={(e) => {
-                        setDisplacedMode(e.target.value as BackendDisplacedVehicleMode);
+                        setFormState((prev) => ({
+                          ...prev,
+                          displacedMode: e.target.value as BackendDisplacedVehicleMode,
+                        }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                     >
-                      <option value="unspecified">Unspecified</option>
+                      <option value="unspecified">Unspecified (Default)</option>
+                      <option value="small_petrol_car">Small Petrol Car</option>
                       <option value="petrol_hatchback">Petrol Hatchback</option>
                       <option value="diesel_hatchback">Diesel Hatchback</option>
                       <option value="petrol_sedan">Petrol Sedan</option>
+                      <option value="diesel_sedan">Diesel Sedan</option>
+                      <option value="petrol_suv">Petrol SUV</option>
+                      <option value="diesel_suv">Diesel SUV</option>
                       <option value="two_wheeler_scooter">Two-Wheeler Scooter</option>
+                      <option value="two_wheeler_motorcycle">Two-Wheeler Motorcycle</option>
+                      <option value="auto_rickshaw_petrol">Auto Rickshaw (Petrol)</option>
+                      <option value="auto_rickshaw_cng">Auto Rickshaw (CNG)</option>
                     </select>
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Duration (minutes, optional)
+                      Duration (minutes · optional metadata, CO₂ = null)
                     </span>
                     <input
                       type="number"
                       min="1"
                       max="1440"
-                      value={durationMinutes}
+                      placeholder="Optional (1–1440)"
+                      value={formState.durationMinutes}
                       onChange={(e) => {
-                        setDurationMinutes(e.target.value);
+                        setFormState((prev) => ({ ...prev, durationMinutes: e.target.value }));
                         rotateKey();
                       }}
                       className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
@@ -707,34 +760,51 @@ export const ImpactReceiptsPage: React.FC = () => {
                 </>
               )}
 
-              <label className="flex flex-col gap-1">
-                <span className="font-label-sm text-label-sm text-on-surface-variant">
-                  Context Tag
-                </span>
-                <select
-                  value={clientContextTag}
-                  onChange={(e) => {
-                    setClientContextTag(e.target.value as BackendClientContextTag);
-                    rotateKey();
-                  }}
-                  className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
-                >
-                  <option value="quick_log">Quick Log</option>
-                  <option value="recommendation_card">From Recommendation</option>
-                  <option value="commute_check">Commute Check</option>
-                  <option value="morning_routine">Morning Routine</option>
-                  <option value="evening_routine">Evening Routine</option>
-                  <option value="high_aqi_alert">High AQI Alert</option>
-                </select>
-              </label>
+              {formState.eventType && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-label-sm text-label-sm text-on-surface-variant">
+                    Context Tag (optional metadata, does not affect CO₂)
+                  </span>
+                  <select
+                    value={formState.clientContextTag}
+                    onChange={(e) => {
+                      setFormState((prev) => ({
+                        ...prev,
+                        clientContextTag: e.target.value as BackendClientContextTag | '',
+                      }));
+                      rotateKey();
+                    }}
+                    className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+                  >
+                    <option value="">None / Not specified (optional)</option>
+                    <option value="quick_log">Quick Log</option>
+                    <option value="recommendation_card">From Recommendation</option>
+                    <option value="commute_check">Commute Check</option>
+                    <option value="morning_routine">Morning Routine</option>
+                    <option value="evening_routine">Evening Routine</option>
+                    <option value="high_aqi_alert">High AQI Alert</option>
+                  </select>
+                </label>
+              )}
             </div>
+
+            {formState.eventType === 'commute_mode_shift' && (
+              <div className="rounded-lg bg-surface-container-low px-space-md py-space-sm font-body-sm text-body-sm text-on-surface-variant">
+                <span className="font-medium text-primary">
+                  {commutePreview.canQuantify ? 'Quantification inputs complete: ' : 'Quantification status: '}
+                </span>
+                {commutePreview.summary}
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-md pt-space-xs">
               <label className="flex items-center gap-space-sm cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={confirmedCompleted}
-                  onChange={(e) => setConfirmedCompleted(e.target.checked)}
+                  checked={formState.confirmedCompleted}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, confirmedCompleted: e.target.checked }))
+                  }
                   className="w-4 h-4 accent-primary-container"
                 />
                 <span className="font-body-sm text-body-sm text-on-surface font-medium">
@@ -744,7 +814,7 @@ export const ImpactReceiptsPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={!confirmedCompleted || submittingLog}
+                disabled={!formState.confirmedCompleted || !formState.eventType || submittingLog}
                 className="px-space-lg py-2.5 rounded-full bg-primary-container text-on-primary font-label-md text-label-md hover:bg-secondary disabled:opacity-50 transition-colors shrink-0"
               >
                 {submittingLog ? 'Recording…' : 'Confirm & Record Action'}
@@ -1140,7 +1210,12 @@ export const ImpactReceiptsPage: React.FC = () => {
               {!impactDisabledInProduction && (
                 <button
                   type="button"
-                  onClick={() => setLogOpen(true)}
+                  onClick={() => {
+                    setFormError(null);
+                    setFormState(createInitialImpactFormState());
+                    rotateKey();
+                    setLogOpen(true);
+                  }}
                   className="px-space-md py-2 rounded-full bg-primary-container text-on-primary font-label-md text-label-md shrink-0"
                 >
                   Log Confirmed Action

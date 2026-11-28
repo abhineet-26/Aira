@@ -7,6 +7,12 @@ import {
   adaptImpactRhythmResponse,
   buildImpactEventCreateRequest,
 } from '../adapters';
+import {
+  assessCommuteQuantificationReadiness,
+  buildImpactRequestFromFormState,
+  createInitialImpactFormState,
+  resetImpactFormForEventType,
+} from '../impactForm';
 import { AiraApiError, createApiClient } from '../apiClient';
 import type {
   BackendImpactReceiptResponse,
@@ -424,4 +430,161 @@ test('adaptImpactReceiptsResponse & adaptImpactRhythmResponse preserve provenanc
   assert.equal(adaptedRhythm.bars[1].emissionsReductionCount, 1);
   assert.equal(adaptedRhythm.bars[1].avoidedEmissionsKgCo2, null);
   assert.equal(adaptedRhythm.totals.quantified_avoided_emissions_kg_co2, null);
+});
+
+test('Impact logger initial form state contains zero fabricated defaults and requires explicit selections', () => {
+  const initial = createInitialImpactFormState();
+
+  assert.equal(initial.confirmedCompleted, false);
+  assert.equal(initial.eventType, '');
+  assert.equal(initial.indoorActionKind, '');
+  assert.equal(initial.windowShiftKind, '');
+  assert.equal(initial.shiftedMinutes, '');
+  assert.equal(initial.protectionMeasure, '');
+  assert.equal(initial.replacementMode, '');
+  assert.equal(initial.displacedMode, 'unspecified');
+  assert.equal(initial.distanceKm, '');
+  assert.equal(initial.idlingContext, '');
+  assert.equal(initial.durationMinutes, '');
+  assert.equal(initial.clientContextTag, '');
+
+  // Cannot submit without explicit category selection and unchecked confirmation
+  assert.throws(
+    () =>
+      buildImpactRequestFromFormState(initial, {
+        occurredAt: '2026-11-28T10:00:00Z',
+        timezone: 'Asia/Kolkata',
+      }),
+    /confirm/i
+  );
+
+  assert.throws(
+    () =>
+      buildImpactRequestFromFormState(
+        { ...initial, confirmedCompleted: true },
+        { occurredAt: '2026-11-28T10:00:00Z', timezone: 'Asia/Kolkata' }
+      ),
+    /action category/i
+  );
+
+  // Required categorical subtypes must not inherit hidden defaults
+  assert.throws(
+    () =>
+      buildImpactRequestFromFormState(
+        {
+          ...resetImpactFormForEventType('indoor_source_control'),
+          confirmedCompleted: true,
+        },
+        { occurredAt: '2026-11-28T10:00:00Z', timezone: 'Asia/Kolkata' }
+      ),
+    /indoor source-control action/i
+  );
+
+  assert.throws(
+    () =>
+      buildImpactRequestFromFormState(
+        {
+          ...resetImpactFormForEventType('commute_mode_shift'),
+          confirmedCompleted: true,
+        },
+        { occurredAt: '2026-11-28T10:00:00Z', timezone: 'Asia/Kolkata' }
+      ),
+    /replacement commute mode/i
+  );
+});
+
+test('Clean-window shift cannot be submitted without explicitly entered duration', () => {
+  const missingDuration = {
+    ...resetImpactFormForEventType('clean_window_shift'),
+    confirmedCompleted: true,
+    windowShiftKind: 'shifted_outdoor_exercise' as const,
+    shiftedMinutes: '',
+  };
+
+  assert.throws(
+    () =>
+      buildImpactRequestFromFormState(missingDuration, {
+        occurredAt: '2026-11-28T10:00:00Z',
+        timezone: 'Asia/Kolkata',
+      }),
+    /shifted duration/i
+  );
+
+  const validShift = buildImpactRequestFromFormState(
+    { ...missingDuration, shiftedMinutes: '40' },
+    {
+      occurredAt: '2026-11-28T10:00:00Z',
+      timezone: 'Asia/Kolkata',
+      idempotencyKey: 'aira-ui-shift-001',
+    }
+  );
+  assert.equal(validShift.event_type, 'clean_window_shift');
+  assert.equal(validShift.shifted_minutes, 40);
+  assert.equal(validShift.idempotency_key, 'aira-ui-shift-001');
+});
+
+test('Commute form requires baseline vehicle and distance to quantify and keeps missing baseline unquantified', async () => {
+  // Missing displaced vehicle (remains unspecified) + empty distance -> not quantifiable, submits unquantified payload
+  const missingBaselineState = {
+    ...resetImpactFormForEventType('commute_mode_shift'),
+    confirmedCompleted: true,
+    replacementMode: 'walk' as const,
+  };
+  assert.equal(assessCommuteQuantificationReadiness(missingBaselineState).canQuantify, false);
+
+  const unquantifiedPayload = buildImpactRequestFromFormState(missingBaselineState, {
+    occurredAt: '2026-11-28T10:00:00Z',
+    timezone: 'Asia/Kolkata',
+    idempotencyKey: 'aira-ui-unquant-001',
+  });
+  assert.equal(unquantifiedPayload.event_type, 'commute_mode_shift');
+  assert.equal(unquantifiedPayload.displaced_mode, 'unspecified');
+  assert.equal('distance_km' in unquantifiedPayload, false);
+
+  // Explicit replacement + specific displaced vehicle + distance -> ready to quantify and preserves idempotency
+  const quantifiedState = {
+    ...missingBaselineState,
+    displacedMode: 'petrol_hatchback' as const,
+    distanceKm: '4.5',
+  };
+  assert.equal(assessCommuteQuantificationReadiness(quantifiedState).canQuantify, true);
+
+  const quantifiedPayload = buildImpactRequestFromFormState(quantifiedState, {
+    occurredAt: '2026-11-28T09:15:00Z',
+    timezone: 'Asia/Kolkata',
+    idempotencyKey: 'aira-ui-quant-001',
+  });
+  assert.equal(quantifiedPayload.event_type, 'commute_mode_shift');
+  assert.equal(quantifiedPayload.displaced_mode, 'petrol_hatchback');
+  assert.equal(quantifiedPayload.distance_km, 4.5);
+  assert.equal(quantifiedPayload.idempotency_key, 'aira-ui-quant-001');
+
+  const unquantReceipt = adaptImpactReceipt({
+    ...makeUnquantifiedMetroReceipt(),
+    id: 'evt-walk-unquant',
+    derived_estimates: {
+      ...makeUnquantifiedMetroReceipt().derived_estimates,
+      unavailable_reason: 'Displaced vehicle mode is unspecified and distance_km was not provided.',
+    },
+    user_facts: {
+      ...makeUnquantifiedMetroReceipt().user_facts,
+      structured_inputs: { replacement_mode: 'walk', displaced_mode: 'unspecified' },
+    },
+  });
+  assert.equal(unquantReceipt.avoidedEmissionsKgCo2, null);
+  assert.equal(unquantReceipt.quantificationStatus, 'unquantified');
+
+  // Verify idempotent submission preserves key on createImpactEvent
+  let seenKey: string | null | undefined;
+  const client = createApiClient({
+    baseUrl: 'http://localhost:8000',
+    fetchImpl: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { idempotency_key?: string };
+      seenKey = parsed.idempotency_key;
+      return makeJsonResponse({ ...makeQuantifiedCommuteReceipt(), idempotent_replay: false }, 201);
+    }) as typeof fetch,
+  });
+  const created = await client.createImpactEvent(quantifiedPayload);
+  assert.equal(seenKey, 'aira-ui-quant-001');
+  assert.equal(created.avoided_emissions_kg_co2, 0.63);
 });
