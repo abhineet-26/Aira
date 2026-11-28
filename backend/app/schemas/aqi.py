@@ -47,7 +47,7 @@ class NaqiPollutantInput(BaseModel):
     valid_hours_count: int | None = None
     observed_at: datetime | None = None
     is_stale: bool | None = None
-    coverage_verified: bool = True
+    coverage_verified: bool = False
 
 
 class PollutantSubIndexResult(BaseModel):
@@ -65,7 +65,7 @@ class PollutantSubIndexResult(BaseModel):
     sub_index: int | None = None
     raw_sub_index: float | None = None
     category: NaqiCategory | None = None
-    is_capped_at_scale_max: bool = False
+    exceeds_severe_threshold: bool = False
     reason: str | None = None
 
 
@@ -76,6 +76,7 @@ class IndianNaqiResult(BaseModel):
     classification: Literal["measured", "unavailable"]
     aqi: int | None = None
     category: NaqiCategory | None = None
+    exceeds_severe_threshold: bool = False
     dominant_pollutant: str | None = None
     dominant_pollutants: list[str] = Field(default_factory=list)
     valid_pollutant_count: int = 0

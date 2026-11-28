@@ -435,6 +435,95 @@ def test_openaq_falls_back_to_next_nearby_station_when_nearest_has_no_usable_val
     assert obs.pollutants["pm2_5"].value == 165.0
 
 
+def test_openaq_prefers_broader_usable_coverage_and_ignores_stale_or_missing() -> None:
+    fresh_utc = (datetime.now(timezone.utc) - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stale_utc = (datetime.now(timezone.utc) - timedelta(minutes=240)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        path = str(request.url.path)
+        if path == "/v3/locations":
+            return httpx2.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 2001,
+                            "name": "Nearest Single-Pollutant + Stale Station",
+                            "locality": "New Delhi",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 28.6140, "longitude": 77.2091},
+                            "licenses": [{"name": "CC BY 4.0 DEED"}],
+                            "sensors": [
+                                {"id": 11, "parameter": {"name": "pm25", "units": "µg/m³"}},
+                                {"id": 12, "parameter": {"name": "pm10", "units": "µg/m³"}},
+                                {"id": 13, "parameter": {"name": "no2", "units": "µg/m³"}},
+                            ],
+                        },
+                        {
+                            "id": 2002,
+                            "name": "Farther Broad Coverage Station",
+                            "locality": "New Delhi",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 28.6400, "longitude": 77.2400},
+                            "licenses": [{"name": "CC BY 4.0 DEED"}],
+                            "sensors": [
+                                {"id": 21, "parameter": {"name": "pm25", "units": "µg/m³"}},
+                                {"id": 22, "parameter": {"name": "pm10", "units": "µg/m³"}},
+                                {"id": 23, "parameter": {"name": "no2", "units": "µg/m³"}},
+                            ],
+                        },
+                    ]
+                },
+            )
+        if path == "/v3/locations/2001/latest":
+            # Only PM2.5 is fresh; PM10 is stale and NO2 is missing -> usable fresh count = 1
+            return httpx2.Response(
+                200,
+                json={
+                    "results": [
+                        {"sensorsId": 11, "value": 150.0, "datetime": {"utc": fresh_utc}},
+                        {"sensorsId": 12, "value": 240.0, "datetime": {"utc": stale_utc}},
+                        {"sensorsId": 13, "value": None, "datetime": {"utc": fresh_utc}},
+                    ]
+                },
+            )
+        # Station 2002 has fresh PM2.5, PM10, NO2 -> usable fresh count = 3
+        return httpx2.Response(
+            200,
+            json={
+                "results": [
+                    {"sensorsId": 21, "value": 148.0, "datetime": {"utc": fresh_utc}},
+                    {"sensorsId": 22, "value": 255.0, "datetime": {"utc": fresh_utc}},
+                    {"sensorsId": 23, "value": 72.0, "datetime": {"utc": fresh_utc}},
+                ]
+            },
+        )
+
+    loc = GeoLocation(
+        query="Delhi",
+        resolved_name="Delhi",
+        city="Delhi",
+        country_code="IN",
+        coordinates=Coordinates(latitude=28.6139, longitude=77.2090),
+        source="test",
+    )
+
+    async def run():
+        async with _mock_client(handler) as client:
+            return await OpenAqV3Provider(
+                client, api_key="k", stale_threshold_minutes=120
+            ).fetch_observations(loc)
+
+    obs = asyncio.run(run())
+    assert obs.status == "available"
+    assert obs.station_id == "2002"
+    assert obs.station_name == "Farther Broad Coverage Station"
+    assert obs.license_note == "CC BY 4.0 DEED"
+    assert obs.source_attribution == "CPCB via OpenAQ v3"
+    assert set(obs.pollutants.keys()) == {"pm2_5", "pm10", "no2"}
+    assert all(m.is_stale is False for m in obs.pollutants.values())
+
+
 def test_cpcb_and_openaq_unconfigured_without_api_keys() -> None:
     loc = GeoLocation(
         query="Delhi",

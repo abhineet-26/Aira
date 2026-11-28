@@ -2,24 +2,27 @@
 
 No network I/O, no forecast substitution, and no LLMs.
 
-Documented CPCB NAQI (2014) table ambiguities & engineering resolutions:
-1. Discrete printed bounds vs. continuous interpolation:
-   Printed CPCB summary tables list discrete intervals (e.g., PM2.5 0-30, 31-60;
-   CO 0-1.0, 1.1-2.0) with index bands 0-50, 51-100, ..., 401-500. To prevent
-   undefined gaps for decimal readings (e.g., PM2.5 = 30.4 or CO = 1.05), this
-   engine uses contiguous CPCB segments anchored at category upper breakpoints
-   [(0, 30)->(0, 50), (30, 60)->(50, 100), ...] and rounds with standard half-up
-   rounding.
-2. Open-ended Severe category upper bound (> BP_400):
-   CPCB lists Severe (401-500) as '250+', '430+', etc., without publishing an
-   official upper concentration for AQI=500. This engine extrapolates linearly
-   using the Very Poor bracket width (e.g., PM2.5 250-380 -> 400-500) and caps
-   calculated sub-indices above 500 at 500 with `is_capped_at_scale_max=True`.
-3. 16-hour data sufficiency for 8-hour rolling pollutants (CO, O3):
-   CPCB specifies >=16 valid hours for 24-hour averages and >=16 hours of valid
-   daily station capture for rolling 8-hour sub-index publication. This engine
-   enforces `valid_hours_count >= 16` (within 0..24) for all pollutants when
-   computing official sub-indices.
+Official CPCB NAQI (2014, 'About National Air Quality Index') methodology vs. engineering handling:
+1. Official CPCB breakpoint intervals & interpolation (0-400 across Good..Very Poor):
+   Uses the published CPCB stepped breakpoint intervals directly, e.g. for PM2.5:
+   Good (0-30 -> 0-50), Satisfactory (31-60 -> 51-100), Moderate (61-90 -> 101-200),
+   Poor (91-120 -> 201-300), Very Poor (121-250 -> 301-400), applying
+   I_p = ((I_Hi - I_Lo) / (BP_Hi - BP_Lo)) * (C - BP_Lo) + I_Lo with half-up
+   integer rounding. This reproduces CPCB's worked PM2.5 examples:
+   31 -> 51, 45 -> 75, 58 -> 97, 60 -> 100.
+2. Engineering handling for inter-bracket decimal gaps (e.g., PM2.5 in (30, 31)):
+   Because printed CPCB tables step by 1 ug/m3 (or 0.1 for CO/Pb), continuous
+   readings strictly between adjacent brackets (e.g., 30.4 ug/m3) are interpolated
+   linearly across the gap (30..31 -> 50..51) so no valid reading is dropped.
+3. Open-ended Severe category (> BP_400, e.g., PM2.5 > 250, PM10 > 430):
+   CPCB publishes Severe (401-500) as open-ended ('250+', '430+', etc.) without
+   an official upper concentration bound for AQI=500. Rather than fabricating an
+   unverified upper concentration breakpoint, this engine retains the measured
+   concentration, sets category='Severe' and exceeds_severe_threshold=True, and
+   withholds an exact numeric sub_index / aqi (None).
+4. Fail-closed data sufficiency:
+   Callers must explicitly set coverage_verified=True and supply valid_hours_count
+   in 16..24 with the prescribed averaging period (24h; 8h for CO and O3).
 """
 
 from dataclasses import dataclass
@@ -39,9 +42,10 @@ MIN_POLLUTANTS_REQUIRED = 3
 REQUIRED_PARTICULATES = frozenset({"pm2_5", "pm10"})
 
 METHODOLOGY_NOTES: list[str] = [
-    "Continuous CPCB breakpoints resolve printed decimal gaps (e.g., 30-31 ug/m3) via contiguous linear segments.",
-    "Severe (>BP_400) concentrations extrapolate linearly using the Very Poor bracket width and cap at 500.",
-    "Official CPCB NAQI requires >=16 valid hours per pollutant and >=3 valid pollutants including PM2.5 or PM10.",
+    "Official CPCB stepped breakpoints (Good through Very Poor, AQI 0-400) with half-up integer rounding.",
+    "Engineering assumption: decimal readings in printed inter-bracket gaps (e.g., 30 < PM2.5 < 31) interpolate linearly across the adjacent boundary.",
+    "Severe (>BP_400) intervals are open-ended in official CPCB tables; category='Severe' and concentration are retained while exact numeric AQI is withheld.",
+    "Official CPCB NAQI requires explicit coverage verification (>=16 valid hours) and >=3 valid pollutants including PM2.5 or PM10.",
 ]
 
 
@@ -51,8 +55,9 @@ class PollutantSpec:
     required_unit: str
     accepted_units: frozenset[str]
     averaging_period_hours: int
-    # Tuple of (bp_low, bp_high, aqi_low, aqi_high)
+    # Tuple of (bp_low, bp_high, aqi_low, aqi_high) for Good .. Very Poor (0-400)
     breakpoints: tuple[tuple[float, float, int, int], ...]
+    severe_lower_threshold: float
 
 
 _UGM3_UNITS = frozenset({"µg/m³", "μg/m³", "ug/m3"})
@@ -66,12 +71,12 @@ NAQI_SPECS: dict[str, PollutantSpec] = {
         averaging_period_hours=24,
         breakpoints=(
             (0.0, 50.0, 0, 50),
-            (50.0, 100.0, 50, 100),
-            (100.0, 250.0, 100, 200),
-            (250.0, 350.0, 200, 300),
-            (350.0, 430.0, 300, 400),
-            (430.0, 510.0, 400, 500),
+            (51.0, 100.0, 51, 100),
+            (101.0, 250.0, 101, 200),
+            (251.0, 350.0, 201, 300),
+            (351.0, 430.0, 301, 400),
         ),
+        severe_lower_threshold=430.0,
     ),
     "pm2_5": PollutantSpec(
         canonical_name="pm2_5",
@@ -80,12 +85,12 @@ NAQI_SPECS: dict[str, PollutantSpec] = {
         averaging_period_hours=24,
         breakpoints=(
             (0.0, 30.0, 0, 50),
-            (30.0, 60.0, 50, 100),
-            (60.0, 90.0, 100, 200),
-            (90.0, 120.0, 200, 300),
-            (120.0, 250.0, 300, 400),
-            (250.0, 380.0, 400, 500),
+            (31.0, 60.0, 51, 100),
+            (61.0, 90.0, 101, 200),
+            (91.0, 120.0, 201, 300),
+            (121.0, 250.0, 301, 400),
         ),
+        severe_lower_threshold=250.0,
     ),
     "no2": PollutantSpec(
         canonical_name="no2",
@@ -94,12 +99,12 @@ NAQI_SPECS: dict[str, PollutantSpec] = {
         averaging_period_hours=24,
         breakpoints=(
             (0.0, 40.0, 0, 50),
-            (40.0, 80.0, 50, 100),
-            (80.0, 180.0, 100, 200),
-            (180.0, 280.0, 200, 300),
-            (280.0, 400.0, 300, 400),
-            (400.0, 520.0, 400, 500),
+            (41.0, 80.0, 51, 100),
+            (81.0, 180.0, 101, 200),
+            (181.0, 280.0, 201, 300),
+            (281.0, 400.0, 301, 400),
         ),
+        severe_lower_threshold=400.0,
     ),
     "o3": PollutantSpec(
         canonical_name="o3",
@@ -108,12 +113,12 @@ NAQI_SPECS: dict[str, PollutantSpec] = {
         averaging_period_hours=8,
         breakpoints=(
             (0.0, 50.0, 0, 50),
-            (50.0, 100.0, 50, 100),
-            (100.0, 168.0, 100, 200),
-            (168.0, 208.0, 200, 300),
-            (208.0, 748.0, 300, 400),
-            (748.0, 1288.0, 400, 500),
+            (51.0, 100.0, 51, 100),
+            (101.0, 168.0, 101, 200),
+            (169.0, 208.0, 201, 300),
+            (209.0, 748.0, 301, 400),
         ),
+        severe_lower_threshold=748.0,
     ),
     "co": PollutantSpec(
         canonical_name="co",
@@ -122,12 +127,12 @@ NAQI_SPECS: dict[str, PollutantSpec] = {
         averaging_period_hours=8,
         breakpoints=(
             (0.0, 1.0, 0, 50),
-            (1.0, 2.0, 50, 100),
-            (2.0, 10.0, 100, 200),
-            (10.0, 17.0, 200, 300),
-            (17.0, 34.0, 300, 400),
-            (34.0, 51.0, 400, 500),
+            (1.1, 2.0, 51, 100),
+            (2.1, 10.0, 101, 200),
+            (10.1, 17.0, 201, 300),
+            (17.1, 34.0, 301, 400),
         ),
+        severe_lower_threshold=34.0,
     ),
     "so2": PollutantSpec(
         canonical_name="so2",
@@ -136,12 +141,12 @@ NAQI_SPECS: dict[str, PollutantSpec] = {
         averaging_period_hours=24,
         breakpoints=(
             (0.0, 40.0, 0, 50),
-            (40.0, 80.0, 50, 100),
-            (80.0, 380.0, 100, 200),
-            (380.0, 800.0, 200, 300),
-            (800.0, 1600.0, 300, 400),
-            (1600.0, 2400.0, 400, 500),
+            (41.0, 80.0, 51, 100),
+            (81.0, 380.0, 101, 200),
+            (381.0, 800.0, 201, 300),
+            (801.0, 1600.0, 301, 400),
         ),
+        severe_lower_threshold=1600.0,
     ),
     "nh3": PollutantSpec(
         canonical_name="nh3",
@@ -150,12 +155,12 @@ NAQI_SPECS: dict[str, PollutantSpec] = {
         averaging_period_hours=24,
         breakpoints=(
             (0.0, 200.0, 0, 50),
-            (200.0, 400.0, 50, 100),
-            (400.0, 800.0, 100, 200),
-            (800.0, 1200.0, 200, 300),
-            (1200.0, 1800.0, 300, 400),
-            (1800.0, 2400.0, 400, 500),
+            (201.0, 400.0, 51, 100),
+            (401.0, 800.0, 101, 200),
+            (801.0, 1200.0, 201, 300),
+            (1201.0, 1800.0, 301, 400),
         ),
+        severe_lower_threshold=1800.0,
     ),
     "pb": PollutantSpec(
         canonical_name="pb",
@@ -164,12 +169,12 @@ NAQI_SPECS: dict[str, PollutantSpec] = {
         averaging_period_hours=24,
         breakpoints=(
             (0.0, 0.5, 0, 50),
-            (0.5, 1.0, 50, 100),
-            (1.0, 2.0, 100, 200),
-            (2.0, 3.0, 200, 300),
-            (3.0, 3.5, 300, 400),
-            (3.5, 4.0, 400, 500),
+            (0.6, 1.0, 51, 100),
+            (1.1, 2.0, 101, 200),
+            (2.1, 3.0, 201, 300),
+            (3.1, 3.5, 301, 400),
         ),
+        severe_lower_threshold=3.5,
     ),
 }
 
@@ -206,16 +211,26 @@ def _round_half_up(value: float) -> int:
 
 def _interpolate_sub_index(
     spec: PollutantSpec, concentration: float
-) -> tuple[int, float, bool]:
-    for bp_lo, bp_hi, i_lo, i_hi in spec.breakpoints:
-        if concentration <= bp_hi:
-            raw = ((i_hi - i_lo) / (bp_hi - bp_lo)) * (concentration - bp_lo) + i_lo
-            return _round_half_up(raw), round(raw, 2), False
+) -> tuple[int | None, float | None, NaqiCategory, bool]:
+    """Interpolate concentration onto official CPCB brackets (0-400), withholding Severe >BP_400."""
+    if concentration > spec.severe_lower_threshold:
+        return None, None, "Severe", True
 
-    # Beyond Severe extrapolation upper bound: cap official scale at 500
-    bp_lo, bp_hi, i_lo, i_hi = spec.breakpoints[-1]
-    raw = ((i_hi - i_lo) / (bp_hi - bp_lo)) * (concentration - bp_lo) + i_lo
-    return 500, round(raw, 2), True
+    for idx, (bp_lo, bp_hi, i_lo, i_hi) in enumerate(spec.breakpoints):
+        if concentration < bp_lo and idx > 0:
+            # Decimal reading inside printed inter-bracket gap (e.g., 30 < C < 31)
+            prev_bp_hi = spec.breakpoints[idx - 1][1]
+            prev_i_hi = spec.breakpoints[idx - 1][3]
+            raw = ((i_lo - prev_i_hi) / (bp_lo - prev_bp_hi)) * (concentration - prev_bp_hi) + prev_i_hi
+            rounded = _round_half_up(raw)
+            return rounded, round(raw, 2), categorize_naqi(rounded), False
+
+        if bp_lo <= concentration <= bp_hi:
+            raw = ((i_hi - i_lo) / (bp_hi - bp_lo)) * (concentration - bp_lo) + i_lo
+            rounded = _round_half_up(raw)
+            return rounded, round(raw, 2), categorize_naqi(rounded), False
+
+    return None, None, "Severe", True
 
 
 def evaluate_pollutant_sub_index(item: NaqiPollutantInput) -> PollutantSubIndexResult:
@@ -310,14 +325,20 @@ def evaluate_pollutant_sub_index(item: NaqiPollutantInput) -> PollutantSubIndexR
             ),
         )
 
-    sub_index, raw_sub_index, is_capped = _interpolate_sub_index(spec, item.value)
+    sub_index, raw_sub_index, category, exceeds_severe = _interpolate_sub_index(spec, item.value)
+    reason = (
+        f"Concentration {item.value} {spec.required_unit} exceeds CPCB Severe threshold (>{spec.severe_lower_threshold} {spec.required_unit}); exact numeric sub-index withheld because CPCB publishes no upper concentration bound."
+        if exceeds_severe
+        else None
+    )
     return PollutantSubIndexResult(
         **base_kwargs,
         status="valid",
         sub_index=sub_index,
         raw_sub_index=raw_sub_index,
-        category=categorize_naqi(sub_index),
-        is_capped_at_scale_max=is_capped,
+        category=category,
+        exceeds_severe_threshold=exceeds_severe,
+        reason=reason,
     )
 
 
@@ -331,23 +352,21 @@ def compute_indian_naqi(inputs: list[NaqiPollutantInput]) -> IndianNaqiResult:
     valid_results = [
         results[name]
         for name in POLLUTANT_EVAL_ORDER
-        if name in results and results[name].status == "valid" and results[name].sub_index is not None
+        if name in results and results[name].status == "valid"
     ]
     valid_count = len(valid_results)
     has_particulate = any(r.pollutant in REQUIRED_PARTICULATES for r in valid_results)
 
-    if not results or all(r.status in {"missing", "ineligible_source"} for r in results.values()):
-        # Distinguish completely unavailable station vs partial/insufficient station
-        if not inputs or all(i.classification == "unavailable" and i.value is None for i in inputs):
-            return IndianNaqiResult(
-                status="unavailable",
-                classification="unavailable",
-                valid_pollutant_count=0,
-                has_required_particulate=False,
-                pollutant_results=results,
-                reason="No measured ground-station pollutants available.",
-                methodology_notes=METHODOLOGY_NOTES,
-            )
+    if not inputs or all(i.classification == "unavailable" and i.value is None for i in inputs):
+        return IndianNaqiResult(
+            status="unavailable",
+            classification="unavailable",
+            valid_pollutant_count=0,
+            has_required_particulate=False,
+            pollutant_results=results,
+            reason="No measured ground-station pollutants available.",
+            methodology_notes=METHODOLOGY_NOTES,
+        )
 
     if valid_count < MIN_POLLUTANTS_REQUIRED:
         return IndianNaqiResult(
@@ -373,6 +392,26 @@ def compute_indian_naqi(inputs: list[NaqiPollutantInput]) -> IndianNaqiResult:
             methodology_notes=METHODOLOGY_NOTES,
         )
 
+    severe_results = [r for r in valid_results if r.exceeds_severe_threshold]
+    if severe_results:
+        dominant = [r.pollutant for r in severe_results]
+        return IndianNaqiResult(
+            status="valid",
+            classification="measured",
+            aqi=None,
+            category="Severe",
+            exceeds_severe_threshold=True,
+            dominant_pollutant=dominant[0],
+            dominant_pollutants=dominant,
+            valid_pollutant_count=valid_count,
+            has_required_particulate=True,
+            pollutant_results=results,
+            reason=(
+                "One or more pollutants exceed CPCB's open-ended Severe threshold (>BP_400); category is Severe and exact numeric NAQI is withheld rather than extrapolated."
+            ),
+            methodology_notes=METHODOLOGY_NOTES,
+        )
+
     max_aqi = max(r.sub_index for r in valid_results if r.sub_index is not None)
     dominant = [r.pollutant for r in valid_results if r.sub_index == max_aqi]
 
@@ -381,6 +420,7 @@ def compute_indian_naqi(inputs: list[NaqiPollutantInput]) -> IndianNaqiResult:
         classification="measured",
         aqi=max_aqi,
         category=categorize_naqi(max_aqi),
+        exceeds_severe_threshold=False,
         dominant_pollutant=dominant[0],
         dominant_pollutants=dominant,
         valid_pollutant_count=valid_count,

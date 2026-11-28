@@ -51,14 +51,14 @@ def _measured(
 @pytest.mark.parametrize(
     ("pollutant", "unit", "avg_hours", "points"),
     [
-        ("pm10", "µg/m³", 24, [(0, 0), (50, 50), (100, 100), (250, 200), (350, 300), (430, 400), (510, 500)]),
-        ("pm2_5", "µg/m³", 24, [(0, 0), (30, 50), (60, 100), (90, 200), (120, 300), (250, 400), (380, 500)]),
-        ("no2", "µg/m³", 24, [(0, 0), (40, 50), (80, 100), (180, 200), (280, 300), (400, 400), (520, 500)]),
-        ("o3", "µg/m³", 8, [(0, 0), (50, 50), (100, 100), (168, 200), (208, 300), (748, 400), (1288, 500)]),
-        ("co", "mg/m³", 8, [(0.0, 0), (1.0, 50), (2.0, 100), (10.0, 200), (17.0, 300), (34.0, 400), (51.0, 500)]),
-        ("so2", "µg/m³", 24, [(0, 0), (40, 50), (80, 100), (380, 200), (800, 300), (1600, 400), (2400, 500)]),
-        ("nh3", "µg/m³", 24, [(0, 0), (200, 50), (400, 100), (800, 200), (1200, 300), (1800, 400), (2400, 500)]),
-        ("pb", "µg/m³", 24, [(0.0, 0), (0.5, 50), (1.0, 100), (2.0, 200), (3.0, 300), (3.5, 400), (4.0, 500)]),
+        ("pm10", "µg/m³", 24, [(0, 0), (50, 50), (51, 51), (100, 100), (101, 101), (250, 200), (251, 201), (350, 300), (351, 301), (430, 400)]),
+        ("pm2_5", "µg/m³", 24, [(0, 0), (30, 50), (31, 51), (60, 100), (61, 101), (90, 200), (91, 201), (120, 300), (121, 301), (250, 400)]),
+        ("no2", "µg/m³", 24, [(0, 0), (40, 50), (41, 51), (80, 100), (81, 101), (180, 200), (181, 201), (280, 300), (281, 301), (400, 400)]),
+        ("o3", "µg/m³", 8, [(0, 0), (50, 50), (51, 51), (100, 100), (101, 101), (168, 200), (169, 201), (208, 300), (209, 301), (748, 400)]),
+        ("co", "mg/m³", 8, [(0.0, 0), (1.0, 50), (1.1, 51), (2.0, 100), (2.1, 101), (10.0, 200), (10.1, 201), (17.0, 300), (17.1, 301), (34.0, 400)]),
+        ("so2", "µg/m³", 24, [(0, 0), (40, 50), (41, 51), (80, 100), (81, 101), (380, 200), (381, 201), (800, 300), (801, 301), (1600, 400)]),
+        ("nh3", "µg/m³", 24, [(0, 0), (200, 50), (201, 51), (400, 100), (401, 101), (800, 200), (801, 201), (1200, 300), (1201, 301), (1800, 400)]),
+        ("pb", "µg/m³", 24, [(0.0, 0), (0.5, 50), (0.6, 51), (1.0, 100), (1.1, 101), (2.0, 200), (2.1, 201), (3.0, 300), (3.1, 301), (3.5, 400)]),
     ],
 )
 def test_all_eight_pollutant_breakpoint_boundaries(
@@ -74,29 +74,78 @@ def test_all_eight_pollutant_breakpoint_boundaries(
         assert res.status == "valid"
         assert res.sub_index == expected_aqi
         assert res.category == categorize_naqi(expected_aqi)
+        assert res.exceeds_severe_threshold is False
 
 
-def test_linear_interpolation_and_severe_cap() -> None:
-    # Midpoint of PM2.5 [30, 60] -> [50, 100]
-    mid_pm25 = evaluate_pollutant_sub_index(_measured("pm2_5", 45.0))
-    assert mid_pm25.sub_index == 75
-    assert mid_pm25.category == "Satisfactory"
+def test_cpcb_published_reference_examples_and_gap_interpolation() -> None:
+    # CPCB "About National AQI" PM2.5 reference points: 31 -> 51, 45 -> 75, 58 -> 97, 60 -> 100
+    for conc, expected in [(31.0, 51), (45.0, 75), (58.0, 97), (60.0, 100)]:
+        res = evaluate_pollutant_sub_index(_measured("pm2_5", conc))
+        assert res.status == "valid"
+        assert res.sub_index == expected
+        assert res.category == "Satisfactory"
 
-    # Decimal gap concentration (30.5 ug/m3) handled continuously without gap failure
-    gap_pm25 = evaluate_pollutant_sub_index(_measured("pm2_5", 30.5))
-    assert gap_pm25.status == "valid"
-    assert gap_pm25.sub_index == 51
+    # Engineering gap interpolation for continuous reading strictly between 30 and 31
+    gap_low = evaluate_pollutant_sub_index(_measured("pm2_5", 30.2))
+    gap_mid = evaluate_pollutant_sub_index(_measured("pm2_5", 30.5))
+    assert gap_low.status == "valid" and gap_low.sub_index == 50
+    assert gap_mid.status == "valid" and gap_mid.sub_index == 51
 
-    # Midpoint of CO [2.0, 10.0] -> [100, 200]
-    mid_co = evaluate_pollutant_sub_index(_measured("co", 6.0, unit="mg/m³", avg_hours=8))
-    assert mid_co.sub_index == 150
+    # CO interpolation inside Moderate bracket [2.1, 10.0] -> [101, 200]
+    co_mid = evaluate_pollutant_sub_index(_measured("co", 6.05, unit="mg/m³", avg_hours=8))
+    assert co_mid.sub_index == 151
 
-    # Extreme winter smog exceeding Severe upper extrapolation caps at 500
-    extreme = evaluate_pollutant_sub_index(_measured("pm2_5", 450.0))
-    assert extreme.status == "valid"
-    assert extreme.sub_index == 500
-    assert extreme.category == "Severe"
-    assert extreme.is_capped_at_scale_max is True
+
+def test_coverage_verified_defaults_to_false_fail_closed() -> None:
+    default_input = NaqiPollutantInput(
+        pollutant="pm2_5",
+        value=75.0,
+        unit="µg/m³",
+        classification="measured",
+        averaging_period_hours=24,
+        valid_hours_count=20,
+        is_stale=False,
+    )
+    assert default_input.coverage_verified is False
+    sub = evaluate_pollutant_sub_index(default_input)
+    assert sub.status == "unverified_coverage"
+    assert sub.sub_index is None
+
+    overall = compute_indian_naqi([
+        default_input,
+        NaqiPollutantInput(
+            pollutant="pm10", value=120.0, unit="µg/m³", classification="measured",
+            averaging_period_hours=24, valid_hours_count=20, is_stale=False,
+        ),
+        NaqiPollutantInput(
+            pollutant="no2", value=60.0, unit="µg/m³", classification="measured",
+            averaging_period_hours=24, valid_hours_count=20, is_stale=False,
+        ),
+    ])
+    assert overall.status == "insufficient_data"
+    assert overall.aqi is None
+
+
+def test_severe_exceedance_withholds_unverified_numeric_extrapolation() -> None:
+    severe_pm25 = evaluate_pollutant_sub_index(_measured("pm2_5", 310.0))
+    assert severe_pm25.status == "valid"
+    assert severe_pm25.concentration == 310.0
+    assert severe_pm25.category == "Severe"
+    assert severe_pm25.exceeds_severe_threshold is True
+    assert severe_pm25.sub_index is None
+
+    overall = compute_indian_naqi([
+        _measured("pm2_5", 310.0),
+        _measured("pm10", 260.0),
+        _measured("no2", 90.0),
+    ])
+    assert overall.status == "valid"
+    assert overall.classification == "measured"
+    assert overall.category == "Severe"
+    assert overall.exceeds_severe_threshold is True
+    assert overall.aqi is None
+    assert overall.dominant_pollutant == "pm2_5"
+    assert "withheld" in (overall.reason or "").lower()
 
 
 def test_unit_validation_rejects_wrong_or_unknown_units() -> None:
@@ -112,7 +161,7 @@ def test_unit_validation_rejects_wrong_or_unknown_units() -> None:
 
     co_ascii = evaluate_pollutant_sub_index(_measured("co", 1.5, unit="mg/m3", avg_hours=8))
     assert co_ascii.status == "valid"
-    assert co_ascii.sub_index == 75
+    assert co_ascii.sub_index == 73
 
 
 def test_averaging_period_validation() -> None:
@@ -133,7 +182,7 @@ def test_sixteen_hour_sufficiency_enforcement() -> None:
 
     boundary_ok = evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=16))
     assert boundary_ok.status == "valid"
-    assert boundary_ok.sub_index == 150
+    assert boundary_ok.sub_index == 149
 
     over_24 = evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=25))
     assert over_24.status == "insufficient_data"

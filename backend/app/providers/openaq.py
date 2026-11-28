@@ -105,7 +105,7 @@ class OpenAqV3Provider:
         if not candidates:
             return self._unavailable(retrieved_at, "OpenAQ returned no valid station metadata.")
 
-        first_usable_stale: StationObservationBundle | None = None
+        usable_bundles: list[StationObservationBundle] = []
         checked = 0
         for station, distance_km in candidates[:5]:
             loc_id = station.get("id")
@@ -126,17 +126,45 @@ class OpenAqV3Provider:
                 )
 
             bundle = self._normalize_station(station, latest_results, distance_km, retrieved_at)
-            if bundle.status == "available":
-                return bundle
-            if bundle.status == "stale" and first_usable_stale is None:
-                first_usable_stale = bundle
+            if bundle.classification == "measured":
+                usable_bundles.append(bundle)
 
-        if first_usable_stale is not None:
-            return first_usable_stale
+        if usable_bundles:
+            return max(usable_bundles, key=self._coverage_score)
 
         return self._unavailable(
             retrieved_at,
             f"Checked {checked} nearby OpenAQ station(s); none had usable pollutant coverage.",
+        )
+
+    @staticmethod
+    def _coverage_score(bundle: StationObservationBundle) -> tuple[int, int, int, int, int, int, float]:
+        """Rank stations by fresh usable pollutant coverage first, then nearest distance."""
+        fresh_usable = {
+            k
+            for k, m in bundle.pollutants.items()
+            if m.value is not None and m.classification == "measured" and m.is_stale is False
+        }
+        stale_usable = {
+            k
+            for k, m in bundle.pollutants.items()
+            if m.value is not None and m.classification == "measured" and m.is_stale is True
+        }
+
+        fresh_core = sum(1 for p in CORE_POLLUTANTS if p in fresh_usable)
+        fresh_particulate = 1 if ("pm2_5" in fresh_usable or "pm10" in fresh_usable) else 0
+        meets_naqi_count = 1 if (fresh_core >= 3 and fresh_particulate == 1) else 0
+        stale_core = sum(1 for p in CORE_POLLUTANTS if p in stale_usable)
+        neg_distance = -(bundle.distance_km if bundle.distance_km is not None else 9999.0)
+
+        return (
+            1 if fresh_usable else 0,
+            meets_naqi_count,
+            fresh_core,
+            fresh_particulate,
+            len(fresh_usable),
+            stale_core,
+            neg_distance,
         )
 
     @staticmethod
