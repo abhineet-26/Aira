@@ -58,6 +58,7 @@ class EvaluatedEnvironmentalContext:
     fresh_measured_observed_at: object
     forecast_available: bool
     forecast_fresh: bool
+    forecast_pollutant_freshness_status: str
     forecast_source: str | None
     forecast_observed_at: object
     forecast_pm25: float | None
@@ -66,6 +67,7 @@ class EvaluatedEnvironmentalContext:
     forecast_european_aqi: float | None
     weather: WeatherSnapshot | None
     lowest_forecast_window: HourlyForecastPointNormalized | None
+    lowest_forecast_pm25: float | None
     fresh_indoor_pm25: float | None
     fresh_indoor_zone: str | None
     fresh_indoor_observed_at: object
@@ -302,17 +304,16 @@ def _eval_outdoor_retime_moderate(
     if outdoor_cit:
         ev.append(outdoor_cit)
     window_note = "midday/early afternoon when inversion typically lifts"
-    if ctx.lowest_forecast_window is not None:
-        pm25_w = ctx.lowest_forecast_window.pollutants.get("pm2_5")
+    if ctx.lowest_forecast_window is not None and ctx.lowest_forecast_pm25 is not None:
         ts_str = ctx.lowest_forecast_window.timestamp.isoformat()
-        val_note = f" (forecast PM2.5={pm25_w.value:g} µg/m³)" if (pm25_w and pm25_w.value is not None) else ""
+        val_note = f" (forecast PM2.5={ctx.lowest_forecast_pm25:g} µg/m³)"
         window_note = f"around {ts_str}{val_note}"
         ev.append(
             EvidenceCitation(
                 basis="forecast_model",
                 classification="forecast",
                 source=ctx.forecast_source,
-                summary=f"Lowest forecast concentration window identified around {ts_str}{val_note}.",
+                summary=f"Lowest fresh forecast concentration window identified around {ts_str}{val_note}.",
                 observed_at=ctx.lowest_forecast_window.timestamp,
                 is_stale=False,
             )
@@ -782,6 +783,8 @@ def _eval_emissions_no_open_burning(
     ctx: EvaluatedEnvironmentalContext, household: HouseholdContextInput, _allow_general: bool
 ) -> RuleMatchResult:
     if household.home_type not in {"independent_house", "shared_housing", "other", None}:
+        return RuleMatchResult(matched=False)
+    if ctx.severity_band == "unavailable":
         return RuleMatchResult(matched=False)
     stagnant = ctx.weather is not None and (
         (ctx.weather.wind_speed_kmh is not None and ctx.weather.wind_speed_kmh <= 8.0)

@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     forecast_cache_ttl_seconds: int = Field(default=900, ge=0)
     observation_stale_minutes: int = Field(default=120, ge=1)
     forecast_stale_minutes: int = Field(default=180, ge=1)
+    # Conservative indoor sensor window: household indoor spikes change sub-hourly
+    indoor_observation_stale_minutes: int = Field(default=60, ge=1, le=1440)
+    indoor_future_clock_skew_minutes: int = Field(default=5, ge=0, le=60)
 
     # Server-only secrets (never serialized in responses or logs)
     data_gov_in_api_key: SecretStr | None = Field(

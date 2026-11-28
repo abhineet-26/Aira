@@ -5,15 +5,20 @@ Converts EnvironmentalSnapshot + AirQualityInterpretationResponse + HouseholdCon
 into ordered, explainable, provenance-preserving RecommendationResponse outputs.
 """
 
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import math
 
 from app.schemas.decision import (
+    DEFAULT_INDOOR_FUTURE_SKEW_MINUTES,
+    DEFAULT_INDOOR_STALE_MINUTES,
     DecisionEngineInput,
     EvidenceAssessment,
     EvidenceBasis,
     EvidenceConflict,
     HouseholdContextInput,
     HouseholdContextSummary,
+    IndoorObservationInput,
     PrioritizationScore,
     RecommendationItem,
     RecommendationResponse,
@@ -76,6 +81,19 @@ def _fresh_measured_value(measurement: PollutantMeasurement | None) -> Pollutant
         measurement is None
         or measurement.classification != "measured"
         or measurement.value is None
+        or not math.isfinite(measurement.value)
+        or measurement.is_stale is not False
+    ):
+        return None
+    return measurement
+
+
+def _fresh_forecast_value(measurement: PollutantMeasurement | None) -> PollutantMeasurement | None:
+    if (
+        measurement is None
+        or measurement.classification != "forecast"
+        or measurement.value is None
+        or not math.isfinite(measurement.value)
         or measurement.is_stale is not False
     ):
         return None
@@ -100,22 +118,126 @@ def _assess_measured_freshness(snapshot: EnvironmentalSnapshot) -> str:
     return "unverified"
 
 
+def _assess_forecast_pollutant_freshness(snapshot: EnvironmentalSnapshot) -> str:
+    fc = snapshot.forecast
+    if fc.status in {"unavailable", "unconfigured"} or fc.classification != "forecast":
+        return "unavailable"
+    flags = [
+        m.is_stale
+        for m in fc.current_pollutants.values()
+        if m.value is not None and m.classification == "forecast"
+    ]
+    if not flags:
+        if fc.freshness.is_stale:
+            return "stale"
+        return "unverified"
+    if all(f is False for f in flags):
+        return "fresh"
+    if all(f is True for f in flags):
+        return "stale"
+    if any(f is False for f in flags):
+        return "mixed"
+    return "unverified"
+
+
 def _select_lowest_forecast_window(
     hourly: list[HourlyForecastPointNormalized],
-) -> HourlyForecastPointNormalized | None:
+) -> tuple[HourlyForecastPointNormalized | None, float | None]:
     best_point: HourlyForecastPointNormalized | None = None
     best_pm25: float | None = None
     for point in hourly[:24]:
-        pm25 = point.pollutants.get("pm2_5")
-        if pm25 is None or pm25.value is None or pm25.classification != "forecast":
+        if point.timestamp.tzinfo is None or point.timestamp.utcoffset() is None:
+            continue
+        pm25 = _fresh_forecast_value(point.pollutants.get("pm2_5"))
+        if pm25 is None or pm25.value is None:
             continue
         if best_pm25 is None or pm25.value < best_pm25:
             best_pm25 = pm25.value
             best_point = point
-    return best_point
+    return best_point, best_pm25
 
 
-def _assess_household_summary(household: HouseholdContextInput) -> HouseholdContextSummary:
+@dataclass(frozen=True)
+class _EvaluatedIndoorObservation:
+    item: IndoorObservationInput
+    category: str  # "fresh_measured", "stale_measured", "estimated", "unavailable"
+    rejection_reason: str | None = None
+
+
+def _evaluate_indoor_observations(
+    household: HouseholdContextInput,
+    evaluated_at: datetime,
+    stale_minutes: int,
+    future_skew_minutes: int,
+) -> tuple[list[_EvaluatedIndoorObservation], str]:
+    eval_utc = evaluated_at.astimezone(timezone.utc)
+    max_age = timedelta(minutes=stale_minutes)
+    max_future = timedelta(minutes=future_skew_minutes)
+
+    results: list[_EvaluatedIndoorObservation] = []
+    for z in household.indoor_observations:
+        if z.classification == "unavailable":
+            results.append(_EvaluatedIndoorObservation(z, "unavailable", "unavailable classification"))
+            continue
+        if z.classification in {"estimate", "forecast"}:
+            results.append(
+                _EvaluatedIndoorObservation(
+                    z, "estimated", f"non-measured classification '{z.classification}'"
+                )
+            )
+            continue
+        # Explicitly classified as measured: derive freshness from observed_at vs evaluated_at,
+        # while honoring explicit is_stale=True as an additional exclusion signal.
+        if z.is_stale is True:
+            results.append(
+                _EvaluatedIndoorObservation(z, "stale_measured", "explicitly marked stale (is_stale=True)")
+            )
+            continue
+        if z.observed_at is None:
+            results.append(
+                _EvaluatedIndoorObservation(z, "unavailable", "missing observed_at timestamp")
+            )
+            continue
+        obs_utc = z.observed_at.astimezone(timezone.utc)
+        if obs_utc > eval_utc + max_future:
+            results.append(
+                _EvaluatedIndoorObservation(
+                    z,
+                    "unavailable",
+                    f"future-dated beyond {future_skew_minutes}m clock-skew allowance",
+                )
+            )
+            continue
+        if (eval_utc - obs_utc) > max_age:
+            results.append(
+                _EvaluatedIndoorObservation(
+                    z,
+                    "stale_measured",
+                    f"older than {stale_minutes}m maximum indoor observation age",
+                )
+            )
+            continue
+        if z.pm2_5 is None and z.pm10 is None:
+            results.append(
+                _EvaluatedIndoorObservation(z, "unavailable", "missing particulate concentrations")
+            )
+            continue
+        results.append(_EvaluatedIndoorObservation(z, "fresh_measured", None))
+
+    present_types = {r.category for r in results if r.category != "unavailable"}
+    if not present_types:
+        status = "unavailable"
+    elif len(present_types) > 1:
+        status = "mixed"
+    else:
+        status = next(iter(present_types))
+    return results, status
+
+
+def _assess_household_summary(
+    household: HouseholdContextInput,
+    evaluated_indoor: list[_EvaluatedIndoorObservation],
+) -> HouseholdContextSummary:
     scalar_fields = (
         "occupants_count",
         "has_children",
@@ -145,33 +267,18 @@ def _assess_household_summary(household: HouseholdContextInput) -> HouseholdCont
         else:
             provided.append(name)
 
-    fresh_measured = sum(
-        1
-        for z in household.indoor_observations
-        if z.classification == "measured" and z.is_stale is False and z.pm2_5 is not None
-    )
     return HouseholdContextSummary(
         provided_fields=provided,
         explicit_false_fields=explicit_false,
         unknown_fields=unknown,
         indoor_zones_count=len(household.indoor_observations),
-        fresh_measured_indoor_zones=fresh_measured,
+        fresh_measured_indoor_zones=sum(1 for r in evaluated_indoor if r.category == "fresh_measured"),
+        stale_measured_indoor_zones=sum(1 for r in evaluated_indoor if r.category == "stale_measured"),
+        estimated_indoor_zones=sum(1 for r in evaluated_indoor if r.category == "estimated"),
+        unavailable_or_invalid_indoor_zones=sum(
+            1 for r in evaluated_indoor if r.category == "unavailable"
+        ),
     )
-
-
-def _assess_indoor_status(household: HouseholdContextInput) -> str:
-    if not household.indoor_observations:
-        return "unavailable"
-    classes = {z.classification for z in household.indoor_observations if z.is_stale is False}
-    if not classes:
-        return "unavailable"
-    if classes == {"measured"}:
-        return "measured"
-    if classes == {"estimate"}:
-        return "estimated"
-    if "measured" in classes or "estimate" in classes:
-        return "mixed"
-    return "unavailable"
 
 
 def _distill_environment(
@@ -180,6 +287,7 @@ def _distill_environment(
     snapshot = payload.snapshot
     interp = payload.interpretation
     household = payload.household
+    eval_at = (payload.evaluated_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
 
     obs = snapshot.ground_observation
     naqi = interp.indian_naqi
@@ -198,23 +306,35 @@ def _distill_environment(
     fc = snapshot.forecast
     forecast_available = fc.status == "available" and fc.classification == "forecast"
     forecast_fresh = forecast_available and not fc.freshness.is_stale
-    fc_pm25_m = fc.current_pollutants.get("pm2_5") if forecast_fresh else None
-    fc_pm10_m = fc.current_pollutants.get("pm10") if forecast_fresh else None
+    forecast_pollutant_freshness = _assess_forecast_pollutant_freshness(snapshot)
+    fc_pm25_m = _fresh_forecast_value(fc.current_pollutants.get("pm2_5")) if forecast_fresh else None
+    fc_pm10_m = _fresh_forecast_value(fc.current_pollutants.get("pm10")) if forecast_fresh else None
     forecast_pm25 = fc_pm25_m.value if fc_pm25_m else None
     forecast_pm10 = fc_pm10_m.value if fc_pm10_m else None
+    forecast_pollutant_obs_at = (
+        (fc_pm25_m.observed_at if fc_pm25_m else None)
+        or (fc_pm10_m.observed_at if fc_pm10_m else None)
+        or fc.freshness.observed_at
+    )
     us_aqi = next((m.value for m in fc.current_model_indices if m.index_system == "us_aqi"), None) if forecast_fresh else None
     eaqi = next((m.value for m in fc.current_model_indices if m.index_system == "european_aqi"), None) if forecast_fresh else None
 
-    # Best fresh measured indoor reading
-    best_indoor = max(
+    evaluated_indoor, indoor_status = _evaluate_indoor_observations(
+        household,
+        evaluated_at=eval_at,
+        stale_minutes=payload.indoor_stale_minutes,
+        future_skew_minutes=payload.indoor_future_skew_minutes,
+    )
+    best_indoor_eval = max(
         (
-            z
-            for z in household.indoor_observations
-            if z.classification == "measured" and z.is_stale is False and z.pm2_5 is not None
+            r
+            for r in evaluated_indoor
+            if r.category == "fresh_measured" and r.item.pm2_5 is not None
         ),
-        key=lambda z: z.pm2_5 or 0.0,
+        key=lambda r: r.item.pm2_5 or 0.0,
         default=None,
     )
+    best_indoor = best_indoor_eval.item if best_indoor_eval else None
     fresh_indoor_pm25 = best_indoor.pm2_5 if best_indoor else None
 
     # Determine evidence tier & severity band strictly without substituting forecast for measured NAQI
@@ -276,10 +396,23 @@ def _distill_environment(
     measured_freshness = _assess_measured_freshness(snapshot)
     if measured_freshness in {"stale", "mixed", "unverified"}:
         limitations.append(f"Ground-station freshness status is '{measured_freshness}'; stale or unverified readings cannot escalate official exposure alerts.")
+    if forecast_pollutant_freshness in {"stale", "mixed", "unverified"}:
+        limitations.append(
+            f"Forecast pollutant freshness status is '{forecast_pollutant_freshness}'; stale or unverified forecast pollutants are excluded."
+        )
     if tier == "forecast_only":
-        limitations.append("Fresh measured station PM2.5/PM10 is absent; recommendations below rely strictly on forecast estimates.")
-    if any(z.is_stale is not False or z.classification != "measured" for z in household.indoor_observations):
-        limitations.append("Stale, estimated, or unverified indoor zone readings are excluded from measured indoor triggers.")
+        limitations.append("Fresh measured station PM2.5/PM10 is absent; recommendations below rely strictly on fresh forecast estimates.")
+    excluded_indoor_reasons = [
+        f"'{r.item.zone_name}' ({r.rejection_reason})"
+        for r in evaluated_indoor
+        if r.category != "fresh_measured" and r.rejection_reason
+    ]
+    if excluded_indoor_reasons:
+        limitations.append(
+            "Excluded non-eligible indoor observations from measured indoor triggers: "
+            + "; ".join(excluded_indoor_reasons)
+            + "."
+        )
     for conflict in conflicts:
         limitations.append(conflict.resolution)
 
@@ -287,7 +420,9 @@ def _distill_environment(
     if naqi_valid and naqi.dominant_pollutant and naqi.dominant_pollutant in naqi.pollutant_results:
         naqi_obs_at = naqi.pollutant_results[naqi.dominant_pollutant].observed_at
 
-    lowest_window = _select_lowest_forecast_window(fc.hourly) if forecast_fresh else None
+    lowest_window, lowest_pm25 = (
+        _select_lowest_forecast_window(fc.hourly) if forecast_fresh else (None, None)
+    )
     has_signal = tier != "unavailable" or fresh_indoor_pm25 is not None
 
     ctx = EvaluatedEnvironmentalContext(
@@ -304,14 +439,16 @@ def _distill_environment(
         fresh_measured_observed_at=fresh_measured_ts,
         forecast_available=forecast_available,
         forecast_fresh=forecast_fresh,
+        forecast_pollutant_freshness_status=forecast_pollutant_freshness,
         forecast_source=fc.source if forecast_available else None,
-        forecast_observed_at=fc.freshness.observed_at,
+        forecast_observed_at=forecast_pollutant_obs_at,
         forecast_pm25=forecast_pm25,
         forecast_pm10=forecast_pm10,
         forecast_us_aqi=us_aqi,
         forecast_european_aqi=eaqi,
         weather=fc.current_weather if forecast_fresh else None,
         lowest_forecast_window=lowest_window,
+        lowest_forecast_pm25=lowest_pm25,
         fresh_indoor_pm25=fresh_indoor_pm25,
         fresh_indoor_zone=best_indoor.zone_name if best_indoor else None,
         fresh_indoor_observed_at=best_indoor.observed_at if best_indoor else None,
@@ -330,10 +467,13 @@ def _distill_environment(
         measured_source=obs.source if obs.status not in {"unavailable", "unconfigured"} else None,
         measured_observed_at=obs.freshness.observed_at,
         forecast_status=fc.status,
+        forecast_pollutant_freshness_status=forecast_pollutant_freshness,  # type: ignore[arg-type]
         forecast_source=fc.source if fc.status != "unavailable" else None,
         forecast_observed_at=fc.freshness.observed_at,
-        indoor_status=_assess_indoor_status(household),  # type: ignore[arg-type]
-        household_context=_assess_household_summary(household),
+        indoor_status=indoor_status,  # type: ignore[arg-type]
+        indoor_max_age_minutes=payload.indoor_stale_minutes,
+        indoor_future_skew_minutes=payload.indoor_future_skew_minutes,
+        household_context=_assess_household_summary(household, evaluated_indoor),
         conflicts=conflicts,
         limitations=limitations,
     )

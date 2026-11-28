@@ -384,7 +384,7 @@ def test_stale_observations_unavailable_pollutants_and_forecast_only() -> None:
     assert fc_only.evidence.naqi_status == "unavailable"
     assert fc_only.evidence.forecast_is_indian_naqi is False
     assert all(r.confidence == "low" for r in fc_only.recommendations)
-    assert any("strictly on forecast estimates" in note for note in fc_only.evidence.limitations)
+    assert any("fresh forecast estimates" in note for note in fc_only.evidence.limitations)
 
 
 def test_severe_naqi_with_withheld_score_and_conflicting_evidence() -> None:
@@ -598,3 +598,224 @@ def test_request_validation_and_recommendations_endpoint(tmp_path) -> None:
         not_found = client.post("/api/v1/recommendations", json={"location": "NowherePlace"})
         assert not_found.status_code == 404
         assert not_found.json()["code"] == "location_not_found"
+
+
+def test_forecast_pollutant_level_freshness_enforced_with_fresh_bundle() -> None:
+    # 1. Fresh bundle + stale current PM2.5 (no other signal) -> ignored, falls back to unavailable precaution
+    base_stale_pm25 = _build_fixture(
+        naqi_status="unavailable",
+        station_status="unavailable",
+        forecast_status="available",
+        forecast_stale=False,  # bundle claims fresh
+        forecast_pm25=240.0,
+        forecast_pm10=None,
+        include_lowest_hour=False,
+    )
+    base_stale_pm25.snapshot.forecast.current_pollutants["pm2_5"].is_stale = True
+    res_stale = evaluate_recommendations(base_stale_pm25)
+    assert res_stale.evidence.forecast_status == "available"
+    assert res_stale.evidence.forecast_pollutant_freshness_status == "stale"
+    assert [r.id for r in res_stale.recommendations] == ["EXP-LOWCOST-UNVERIFIED-GENERAL"]
+
+    # 2. Fresh bundle + unknown (is_stale=None) current PM2.5 -> ignored cleanly
+    base_unknown_pm25 = _build_fixture(
+        naqi_status="unavailable",
+        station_status="unavailable",
+        forecast_status="available",
+        forecast_stale=False,
+        forecast_pm25=240.0,
+        forecast_pm10=None,
+        include_lowest_hour=False,
+    )
+    base_unknown_pm25.snapshot.forecast.current_pollutants["pm2_5"].is_stale = None
+    res_unknown = evaluate_recommendations(base_unknown_pm25)
+    assert res_unknown.evidence.forecast_pollutant_freshness_status == "unverified"
+    assert [r.id for r in res_unknown.recommendations] == ["EXP-LOWCOST-UNVERIFIED-GENERAL"]
+
+    # 3. Fresh bundle + fresh PM2.5 (Moderate 70) + stale PM10 (Severe 450) -> mixed;
+    #    stale PM10 must NOT escalate severity or trigger PM10-high cleaning priority
+    mixed_pm10_stale = _build_fixture(
+        naqi_status="unavailable",
+        station_status="unavailable",
+        forecast_status="available",
+        forecast_stale=False,
+        forecast_pm25=70.0,
+        forecast_pm10=450.0,
+    )
+    mixed_pm10_stale.snapshot.forecast.current_pollutants["pm10"].is_stale = True
+    res_mixed_pm10 = evaluate_recommendations(mixed_pm10_stale)
+    assert res_mixed_pm10.evidence.forecast_pollutant_freshness_status == "mixed"
+    by_id_pm10 = {r.id: r for r in res_mixed_pm10.recommendations}
+    assert "EXP-OUTDOOR-CURTAIL-HIGH" not in by_id_pm10  # stale PM10 450 did not escalate to severe
+    assert by_id_pm10["EXP-CLEAN-WET-MOP"].priority == "low"  # not medium (pm10_high=False)
+    for cit in by_id_pm10["EXP-CLEAN-WET-MOP"].supporting_evidence:
+        assert "450" not in cit.summary
+
+    # 4. Measured clean station + stale forecast PM2.5 (240) + fresh PM10 (70) ->
+    #    stale forecast PM2.5 must NOT create a measured-vs-forecast conflict
+    conflict_guard = _build_fixture(
+        naqi_status="valid",
+        naqi_value=40,
+        naqi_category="Good",
+        station_pm25=20.0,
+        station_pm10=40.0,
+        forecast_pm25=240.0,
+        forecast_pm10=70.0,
+    )
+    conflict_guard.snapshot.forecast.current_pollutants["pm2_5"].is_stale = True
+    res_no_conflict = evaluate_recommendations(conflict_guard)
+    assert res_no_conflict.evidence.conflicts == []
+    assert res_no_conflict.evidence.forecast_pollutant_freshness_status == "mixed"
+
+
+def test_hourly_forecast_pollutant_freshness_for_lowest_window() -> None:
+    # Fresh bundle + fresh Poor NAQI, but lowest hourly forecast points are stale or unknown
+    fx = _build_fixture(
+        naqi_status="valid",
+        naqi_value=240,
+        naqi_category="Poor",
+        station_pm25=105.0,
+        forecast_pm25=110.0,
+        include_lowest_hour=False,
+        household=HouseholdContextInput(outdoor_exercise_planned=True),
+    )
+    fx.snapshot.forecast.hourly = [
+        HourlyForecastPointNormalized(
+            timestamp=_NOW + timedelta(hours=2),
+            pollutants={"pm2_5": _poll("pm2_5", 20.0, classification="forecast", is_stale=True)},
+        ),
+        HourlyForecastPointNormalized(
+            timestamp=_NOW + timedelta(hours=3),
+            pollutants={"pm2_5": _poll("pm2_5", 25.0, classification="forecast", is_stale=None)},
+        ),
+        HourlyForecastPointNormalized(
+            timestamp=_NOW + timedelta(hours=5),
+            pollutants={"pm2_5": _poll("pm2_5", 72.0, classification="forecast", is_stale=False)},
+        ),
+    ]
+    res = evaluate_recommendations(fx)
+    retime = next(r for r in res.recommendations if r.id == "EXP-OUTDOOR-RETIME-MODERATE")
+    # Must select the +5h fresh point (72 ug/m3), never stale 20 or unverified 25
+    assert (_NOW + timedelta(hours=5)).isoformat() in retime.description
+    assert "PM2.5=72" in retime.description
+    assert "PM2.5=20" not in retime.description
+    assert "PM2.5=25" not in retime.description
+
+    # When ALL hourly points are stale or None in Poor band, retiming rule does not trigger
+    fx.snapshot.forecast.hourly[2].pollutants["pm2_5"].is_stale = True
+    res_no_fresh_hour = evaluate_recommendations(fx)
+    assert all(r.id != "EXP-OUTDOOR-RETIME-MODERATE" for r in res_no_fresh_hour.recommendations)
+
+
+def test_indoor_observation_freshness_and_classification_rules() -> None:
+    def _eval_with_indoor(obs: list[IndoorObservationInput]):
+        return evaluate_recommendations(
+            _build_fixture(
+                naqi_status="valid",
+                naqi_value=38,
+                naqi_category="Good",
+                station_pm25=20.0,
+                station_pm10=35.0,
+                forecast_pm25=24.0,
+                forecast_pm10=38.0,
+                wind_kmh=12.0,
+                blh_m=800.0,
+                household=HouseholdContextInput(
+                    has_hepa_purifier=True,
+                    supports_cross_ventilation=True,
+                    indoor_observations=obs,
+                ),
+            )
+        )
+
+    # 1. Fresh measured observation (10 min old, <= 60m) -> eligible!
+    fresh_res = _eval_with_indoor([
+        IndoorObservationInput(
+            zone_name="Bedroom", pm2_5=120.0, classification="measured",
+            observed_at=_NOW - timedelta(minutes=10), is_stale=False,
+        )
+    ])
+    assert fresh_res.evidence.indoor_status == "fresh_measured"
+    assert fresh_res.evidence.household_context.fresh_measured_indoor_zones == 1
+    assert any(r.id == "EXP-PURIFIER-RUN-HIGH" for r in fresh_res.recommendations)
+    assert any("Indoor PM2.5 higher than outdoor" in c.topic for c in fresh_res.evidence.conflicts)
+
+    # 2. Stale measured observation WITH caller is_stale=False (90m > 60m) -> MUST be excluded!
+    old_but_marked_fresh = _eval_with_indoor([
+        IndoorObservationInput(
+            zone_name="Living Room", pm2_5=200.0, classification="measured",
+            observed_at=_NOW - timedelta(minutes=90), is_stale=False,
+        )
+    ])
+    assert old_but_marked_fresh.evidence.indoor_status == "stale_measured"
+    assert old_but_marked_fresh.evidence.household_context.fresh_measured_indoor_zones == 0
+    assert old_but_marked_fresh.evidence.household_context.stale_measured_indoor_zones == 1
+    assert all(r.id != "EXP-PURIFIER-RUN-HIGH" for r in old_but_marked_fresh.recommendations)
+    assert old_but_marked_fresh.evidence.conflicts == []
+
+    # 3. Future-dated observation beyond 5m clock skew (+15m) -> excluded as unavailable!
+    future_obs = _eval_with_indoor([
+        IndoorObservationInput(
+            zone_name="Study", pm2_5=180.0, classification="measured",
+            observed_at=_NOW + timedelta(minutes=15), is_stale=False,
+        )
+    ])
+    assert future_obs.evidence.indoor_status == "unavailable"
+    assert future_obs.evidence.household_context.unavailable_or_invalid_indoor_zones == 1
+    assert all(r.id != "EXP-PURIFIER-RUN-HIGH" for r in future_obs.recommendations)
+
+    # 4. Missing timestamp (observed_at=None) with is_stale=False -> excluded as unavailable!
+    missing_ts = _eval_with_indoor([
+        IndoorObservationInput(
+            zone_name="Kitchen", pm2_5=210.0, classification="measured",
+            observed_at=None, is_stale=False,
+        )
+    ])
+    assert missing_ts.evidence.indoor_status == "unavailable"
+    assert missing_ts.evidence.household_context.unavailable_or_invalid_indoor_zones == 1
+    assert all(r.id != "EXP-PURIFIER-RUN-HIGH" for r in missing_ts.recommendations)
+
+    # 5. Explicitly stale (is_stale=True) even with recent timestamp -> excluded as stale_measured!
+    explicit_stale = _eval_with_indoor([
+        IndoorObservationInput(
+            zone_name="Hall", pm2_5=250.0, classification="measured",
+            observed_at=_NOW - timedelta(minutes=5), is_stale=True,
+        )
+    ])
+    assert explicit_stale.evidence.indoor_status == "stale_measured"
+    assert explicit_stale.evidence.household_context.stale_measured_indoor_zones == 1
+    assert all(r.id != "EXP-PURIFIER-RUN-HIGH" for r in explicit_stale.recommendations)
+
+    # 6. Estimated observation -> classified as 'estimated', never triggers measured rules!
+    estimated_obs = _eval_with_indoor([
+        IndoorObservationInput(
+            zone_name="Nursery", pm2_5=190.0, classification="estimate",
+            observed_at=_NOW - timedelta(minutes=2), is_stale=False,
+        )
+    ])
+    assert estimated_obs.evidence.indoor_status == "estimated"
+    assert estimated_obs.evidence.household_context.estimated_indoor_zones == 1
+    assert estimated_obs.evidence.household_context.fresh_measured_indoor_zones == 0
+    assert all(r.id != "EXP-PURIFIER-RUN-HIGH" for r in estimated_obs.recommendations)
+
+    # 7. Mixed stale + estimated + fresh -> indoor_status == 'mixed', only fresh influences conflict/purifier
+    mixed_obs = _eval_with_indoor([
+        IndoorObservationInput(
+            zone_name="OldZone", pm2_5=300.0, classification="measured",
+            observed_at=_NOW - timedelta(minutes=120), is_stale=False,
+        ),
+        IndoorObservationInput(
+            zone_name="ModelZone", pm2_5=250.0, classification="estimate",
+            observed_at=_NOW - timedelta(minutes=5), is_stale=False,
+        ),
+        IndoorObservationInput(
+            zone_name="Bedroom", pm2_5=95.0, classification="measured",
+            observed_at=_NOW - timedelta(minutes=10), is_stale=False,
+        ),
+    ])
+    assert mixed_obs.evidence.indoor_status == "mixed"
+    assert mixed_obs.evidence.household_context.fresh_measured_indoor_zones == 1
+    assert mixed_obs.evidence.household_context.stale_measured_indoor_zones == 1
+    assert mixed_obs.evidence.household_context.estimated_indoor_zones == 1
+    purifier = next(r for r in mixed_obs.recommendations if r.id == "EXP-PURIFIER-RUN-HIGH")
+    assert any("95" in c.summary and "300" not in c.summary and "250" not in c.summary for c in purifier.supporting_evidence)

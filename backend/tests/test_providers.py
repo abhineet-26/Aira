@@ -227,6 +227,8 @@ def test_open_meteo_forecast_preserves_units_and_never_labels_indian_naqi() -> N
     assert bundle.current_pollutants["pm2_5"].value == 62.5
     assert bundle.current_pollutants["pm2_5"].unit == "µg/m³"
     assert bundle.current_pollutants["pm2_5"].classification == "forecast"
+    assert bundle.current_pollutants["pm2_5"].is_stale is False
+    assert bundle.hourly[1].pollutants["pm2_5"].is_stale is False
     assert len(bundle.current_model_indices) == 2
     assert all(idx.is_indian_naqi is False for idx in bundle.current_model_indices)
     assert bundle.hourly[0].weather.boundary_layer_height_m == 420.0

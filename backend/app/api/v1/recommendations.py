@@ -1,6 +1,10 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Request
 
 from app.schemas.decision import (
+    DEFAULT_INDOOR_FUTURE_SKEW_MINUTES,
+    DEFAULT_INDOOR_STALE_MINUTES,
     DecisionEngineInput,
     RecommendationRequest,
     RecommendationResponse,
@@ -27,6 +31,18 @@ async def post_recommendations(
     of URL query strings and server access logs.
     """
     service: EnvironmentalDataService = request.app.state.environmental_service
+    settings = getattr(request.app.state, "settings", None)
+    indoor_stale_minutes = (
+        settings.indoor_observation_stale_minutes
+        if settings is not None
+        else DEFAULT_INDOOR_STALE_MINUTES
+    )
+    indoor_skew_minutes = (
+        settings.indoor_future_clock_skew_minutes
+        if settings is not None
+        else DEFAULT_INDOOR_FUTURE_SKEW_MINUTES
+    )
+
     snapshot = await service.get_snapshot(
         location_query=payload.location,
         latitude=payload.latitude,
@@ -42,5 +58,8 @@ async def post_recommendations(
             include_general_precaution_when_unavailable=(
                 payload.include_general_precaution_when_unavailable
             ),
+            evaluated_at=datetime.now(timezone.utc),
+            indoor_stale_minutes=indoor_stale_minutes,
+            indoor_future_skew_minutes=indoor_skew_minutes,
         )
     )

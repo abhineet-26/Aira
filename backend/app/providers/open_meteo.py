@@ -247,6 +247,8 @@ class OpenMeteoForecastProvider:
             source_obj=current_aq,
             units_obj=current_aq_units,
             observed_at=observed_at,
+            retrieved_at=retrieved_at,
+            stale_threshold_minutes=self._stale_threshold_minutes,
         )
         current_indices = _extract_model_indices(current_aq, current_aq_units)
 
@@ -260,6 +262,11 @@ class OpenMeteoForecastProvider:
             if ts is None:
                 continue
 
+            ts_freshness = compute_freshness(
+                observed_at=ts,
+                retrieved_at=retrieved_at,
+                stale_threshold_minutes=self._stale_threshold_minutes,
+            )
             point_pollutants: dict[str, PollutantMeasurement] = {}
             for var in AQ_POLLUTANT_VARS:
                 series = aq_hourly.get(var)
@@ -271,6 +278,8 @@ class OpenMeteoForecastProvider:
                     value=val,
                     unit=normalize_unit(aq_hourly_units.get(var)),
                     observed_at=ts,
+                    age_minutes=ts_freshness.age_minutes if val is not None else None,
+                    is_stale=ts_freshness.is_stale if val is not None else None,
                     classification="forecast",
                 )
 
@@ -325,16 +334,26 @@ def _extract_pollutants(
     source_obj: dict[str, Any],
     units_obj: dict[str, Any],
     observed_at: datetime | None,
+    retrieved_at: datetime,
+    stale_threshold_minutes: int,
 ) -> dict[str, PollutantMeasurement]:
     pollutants: dict[str, PollutantMeasurement] = {}
+    freshness = compute_freshness(
+        observed_at=observed_at,
+        retrieved_at=retrieved_at,
+        stale_threshold_minutes=stale_threshold_minutes,
+    )
     for var in AQ_POLLUTANT_VARS:
         key = normalize_pollutant_key(var)
+        val = safe_float(source_obj.get(var))
         pollutants[key] = PollutantMeasurement(
             pollutant=key,
             raw_parameter=var,
-            value=safe_float(source_obj.get(var)),
+            value=val,
             unit=normalize_unit(units_obj.get(var)),
             observed_at=observed_at,
+            age_minutes=freshness.age_minutes if val is not None else None,
+            is_stale=freshness.is_stale if val is not None else None,
             classification="forecast",
         )
     return pollutants

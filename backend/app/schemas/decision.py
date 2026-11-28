@@ -61,8 +61,17 @@ def _validate_optional_tz_aware(value: datetime | None, field_name: str) -> date
     return value
 
 
+DEFAULT_INDOOR_STALE_MINUTES = 60
+DEFAULT_INDOOR_FUTURE_SKEW_MINUTES = 5
+
+
 class IndoorObservationInput(BaseModel):
-    """User-supplied room-level indoor air quality observation with explicit provenance."""
+    """User-supplied room-level indoor air quality observation with explicit provenance.
+
+    Note on `is_stale`: retained only as an additional exclusion signal (`is_stale=True`
+    excludes the reading). `is_stale=False` is never trusted as proof of recency; actual
+    freshness is evaluated from `observed_at` against the engine's `evaluated_at` timestamp.
+    """
 
     zone_name: str = Field(..., min_length=1, max_length=64)
     pm2_5: float | None = Field(default=None, ge=0.0, le=5000.0)
@@ -149,6 +158,13 @@ class DecisionEngineInput(BaseModel):
     max_recommendations: int = Field(default=10, ge=0, le=20)
     include_general_precaution_when_unavailable: bool = True
     evaluated_at: datetime | None = None
+    indoor_stale_minutes: int = Field(default=DEFAULT_INDOOR_STALE_MINUTES, ge=1, le=1440)
+    indoor_future_skew_minutes: int = Field(default=DEFAULT_INDOOR_FUTURE_SKEW_MINUTES, ge=0, le=60)
+
+    @field_validator("evaluated_at")
+    @classmethod
+    def validate_evaluated_at_tz(cls, value: datetime | None) -> datetime | None:
+        return _validate_optional_tz_aware(value, "evaluated_at")
 
 
 class EvidenceCitation(BaseModel):
@@ -223,6 +239,9 @@ class HouseholdContextSummary(BaseModel):
     unknown_fields: list[str] = Field(default_factory=list)
     indoor_zones_count: int = 0
     fresh_measured_indoor_zones: int = 0
+    stale_measured_indoor_zones: int = 0
+    estimated_indoor_zones: int = 0
+    unavailable_or_invalid_indoor_zones: int = 0
 
 
 class EvidenceAssessment(BaseModel):
@@ -236,10 +255,17 @@ class EvidenceAssessment(BaseModel):
     measured_source: str | None = None
     measured_observed_at: datetime | None = None
     forecast_status: AvailabilityStatus
+    forecast_pollutant_freshness_status: Literal[
+        "fresh", "stale", "mixed", "unverified", "unavailable"
+    ]
     forecast_source: str | None = None
     forecast_observed_at: datetime | None = None
     forecast_is_indian_naqi: Literal[False] = False
-    indoor_status: Literal["measured", "estimated", "mixed", "unavailable"]
+    indoor_status: Literal[
+        "fresh_measured", "stale_measured", "estimated", "mixed", "unavailable"
+    ]
+    indoor_max_age_minutes: int = DEFAULT_INDOOR_STALE_MINUTES
+    indoor_future_skew_minutes: int = DEFAULT_INDOOR_FUTURE_SKEW_MINUTES
     household_context: HouseholdContextSummary
     conflicts: list[EvidenceConflict] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
