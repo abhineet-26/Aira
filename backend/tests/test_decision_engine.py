@@ -601,6 +601,26 @@ def test_request_validation_and_recommendations_endpoint(tmp_path) -> None:
 
 
 def test_forecast_pollutant_level_freshness_enforced_with_fresh_bundle() -> None:
+    # 0. Stale bundle + individually fresh pollutant flags -> bundle precedence makes pollutant freshness 'stale'
+    #    and excludes all current and hourly forecast values from recommendations
+    stale_bundle_fresh_entries = _build_fixture(
+        naqi_status="unavailable",
+        station_status="unavailable",
+        forecast_status="available",
+        forecast_stale=True,  # stale bundle!
+        forecast_pm25=240.0,
+        forecast_pm10=380.0,
+    )
+    stale_bundle_fresh_entries.snapshot.forecast.current_pollutants["pm2_5"].is_stale = False
+    stale_bundle_fresh_entries.snapshot.forecast.current_pollutants["pm10"].is_stale = False
+    for h_pt in stale_bundle_fresh_entries.snapshot.forecast.hourly:
+        h_pt.pollutants["pm2_5"].is_stale = False
+    res_stale_bundle = evaluate_recommendations(stale_bundle_fresh_entries)
+    assert res_stale_bundle.evidence.forecast_status == "available"
+    assert res_stale_bundle.evidence.forecast_bundle_freshness_status == "stale"
+    assert res_stale_bundle.evidence.forecast_pollutant_freshness_status == "stale"
+    assert [r.id for r in res_stale_bundle.recommendations] == ["EXP-LOWCOST-UNVERIFIED-GENERAL"]
+
     # 1. Fresh bundle + stale current PM2.5 (no other signal) -> ignored, falls back to unavailable precaution
     base_stale_pm25 = _build_fixture(
         naqi_status="unavailable",
@@ -614,6 +634,7 @@ def test_forecast_pollutant_level_freshness_enforced_with_fresh_bundle() -> None
     base_stale_pm25.snapshot.forecast.current_pollutants["pm2_5"].is_stale = True
     res_stale = evaluate_recommendations(base_stale_pm25)
     assert res_stale.evidence.forecast_status == "available"
+    assert res_stale.evidence.forecast_bundle_freshness_status == "fresh"
     assert res_stale.evidence.forecast_pollutant_freshness_status == "stale"
     assert [r.id for r in res_stale.recommendations] == ["EXP-LOWCOST-UNVERIFIED-GENERAL"]
 
@@ -629,8 +650,45 @@ def test_forecast_pollutant_level_freshness_enforced_with_fresh_bundle() -> None
     )
     base_unknown_pm25.snapshot.forecast.current_pollutants["pm2_5"].is_stale = None
     res_unknown = evaluate_recommendations(base_unknown_pm25)
+    assert res_unknown.evidence.forecast_bundle_freshness_status == "fresh"
     assert res_unknown.evidence.forecast_pollutant_freshness_status == "unverified"
     assert [r.id for r in res_unknown.recommendations] == ["EXP-LOWCOST-UNVERIFIED-GENERAL"]
+
+    # 2b. Fresh bundle + non-finite / negative pollutant values (with is_stale=False) ->
+    #     must NOT report "fresh" and must be excluded from scoring
+    nonfinite_fx = _build_fixture(
+        naqi_status="unavailable",
+        station_status="unavailable",
+        forecast_status="available",
+        forecast_stale=False,
+        forecast_pm25=None,
+        forecast_pm10=None,
+        include_lowest_hour=False,
+    )
+    nonfinite_fx.snapshot.forecast.current_pollutants["pm2_5"] = PollutantMeasurement.model_construct(
+        pollutant="pm2_5",
+        raw_parameter="pm2_5",
+        value=float("nan"),
+        unit="µg/m³",
+        observed_at=_NOW,
+        age_minutes=5.0,
+        is_stale=False,
+        classification="forecast",
+    )
+    nonfinite_fx.snapshot.forecast.current_pollutants["pm10"] = PollutantMeasurement.model_construct(
+        pollutant="pm10",
+        raw_parameter="pm10",
+        value=float("inf"),
+        unit="µg/m³",
+        observed_at=_NOW,
+        age_minutes=5.0,
+        is_stale=False,
+        classification="forecast",
+    )
+    res_nonfinite = evaluate_recommendations(nonfinite_fx)
+    assert res_nonfinite.evidence.forecast_bundle_freshness_status == "fresh"
+    assert res_nonfinite.evidence.forecast_pollutant_freshness_status == "unverified"
+    assert [r.id for r in res_nonfinite.recommendations] == ["EXP-LOWCOST-UNVERIFIED-GENERAL"]
 
     # 3. Fresh bundle + fresh PM2.5 (Moderate 70) + stale PM10 (Severe 450) -> mixed;
     #    stale PM10 must NOT escalate severity or trigger PM10-high cleaning priority

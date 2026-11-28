@@ -82,6 +82,7 @@ def _fresh_measured_value(measurement: PollutantMeasurement | None) -> Pollutant
         or measurement.classification != "measured"
         or measurement.value is None
         or not math.isfinite(measurement.value)
+        or measurement.value < 0
         or measurement.is_stale is not False
     ):
         return None
@@ -94,6 +95,7 @@ def _fresh_forecast_value(measurement: PollutantMeasurement | None) -> Pollutant
         or measurement.classification != "forecast"
         or measurement.value is None
         or not math.isfinite(measurement.value)
+        or measurement.value < 0
         or measurement.is_stale is not False
     ):
         return None
@@ -104,7 +106,11 @@ def _assess_measured_freshness(snapshot: EnvironmentalSnapshot) -> str:
     obs = snapshot.ground_observation
     if obs.status in {"unavailable", "unconfigured"} or obs.classification != "measured":
         return "unavailable"
-    flags = [m.is_stale for m in obs.pollutants.values() if m.value is not None]
+    flags = [
+        m.is_stale
+        for m in obs.pollutants.values()
+        if m.value is not None and math.isfinite(m.value) and m.value >= 0
+    ]
     if not flags:
         if obs.freshness.is_stale:
             return "stale"
@@ -118,18 +124,40 @@ def _assess_measured_freshness(snapshot: EnvironmentalSnapshot) -> str:
     return "unverified"
 
 
-def _assess_forecast_pollutant_freshness(snapshot: EnvironmentalSnapshot) -> str:
+def _assess_forecast_bundle_freshness(snapshot: EnvironmentalSnapshot) -> str:
     fc = snapshot.forecast
     if fc.status in {"unavailable", "unconfigured"} or fc.classification != "forecast":
         return "unavailable"
+    return "stale" if fc.freshness.is_stale else "fresh"
+
+
+def _assess_forecast_pollutant_freshness(snapshot: EnvironmentalSnapshot) -> str:
+    """Assess current forecast pollutant usability with documented bundle-freshness precedence.
+
+    Precedence rules:
+    1. Unavailable / non-forecast containing bundle -> "unavailable".
+    2. Stale containing bundle (`fc.freshness.is_stale=True`) -> "stale", overriding
+       individual `PollutantMeasurement.is_stale=False` flags so a stale bundle never reports
+       pollutants as "fresh".
+    3. Otherwise aggregate `is_stale` across finite, non-negative forecast pollutant values;
+       invalid/non-finite/negative values are ignored and cannot produce a "fresh" status.
+    """
+    fc = snapshot.forecast
+    if fc.status in {"unavailable", "unconfigured"} or fc.classification != "forecast":
+        return "unavailable"
+    if fc.freshness.is_stale:
+        return "stale"
     flags = [
         m.is_stale
         for m in fc.current_pollutants.values()
-        if m.value is not None and m.classification == "forecast"
+        if (
+            m.value is not None
+            and math.isfinite(m.value)
+            and m.value >= 0
+            and m.classification == "forecast"
+        )
     ]
     if not flags:
-        if fc.freshness.is_stale:
-            return "stale"
         return "unverified"
     if all(f is False for f in flags):
         return "fresh"
@@ -306,6 +334,7 @@ def _distill_environment(
     fc = snapshot.forecast
     forecast_available = fc.status == "available" and fc.classification == "forecast"
     forecast_fresh = forecast_available and not fc.freshness.is_stale
+    forecast_bundle_freshness = _assess_forecast_bundle_freshness(snapshot)
     forecast_pollutant_freshness = _assess_forecast_pollutant_freshness(snapshot)
     fc_pm25_m = _fresh_forecast_value(fc.current_pollutants.get("pm2_5")) if forecast_fresh else None
     fc_pm10_m = _fresh_forecast_value(fc.current_pollutants.get("pm10")) if forecast_fresh else None
@@ -396,9 +425,20 @@ def _distill_environment(
     measured_freshness = _assess_measured_freshness(snapshot)
     if measured_freshness in {"stale", "mixed", "unverified"}:
         limitations.append(f"Ground-station freshness status is '{measured_freshness}'; stale or unverified readings cannot escalate official exposure alerts.")
-    if forecast_pollutant_freshness in {"stale", "mixed", "unverified"}:
+    if forecast_bundle_freshness == "stale":
+        limitations.append(
+            "Forecast bundle freshness is stale; all forecast pollutants and hourly windows are excluded regardless of individual entry flags."
+        )
+    elif forecast_pollutant_freshness in {"stale", "mixed", "unverified"}:
         limitations.append(
             f"Forecast pollutant freshness status is '{forecast_pollutant_freshness}'; stale or unverified forecast pollutants are excluded."
+        )
+    if any(
+        m.value is not None and (not math.isfinite(m.value) or m.value < 0)
+        for m in fc.current_pollutants.values()
+    ):
+        limitations.append(
+            "Invalid or non-finite forecast pollutant values were detected and excluded."
         )
     if tier == "forecast_only":
         limitations.append("Fresh measured station PM2.5/PM10 is absent; recommendations below rely strictly on fresh forecast estimates.")
@@ -467,6 +507,7 @@ def _distill_environment(
         measured_source=obs.source if obs.status not in {"unavailable", "unconfigured"} else None,
         measured_observed_at=obs.freshness.observed_at,
         forecast_status=fc.status,
+        forecast_bundle_freshness_status=forecast_bundle_freshness,  # type: ignore[arg-type]
         forecast_pollutant_freshness_status=forecast_pollutant_freshness,  # type: ignore[arg-type]
         forecast_source=fc.source if fc.status != "unavailable" else None,
         forecast_observed_at=fc.freshness.observed_at,

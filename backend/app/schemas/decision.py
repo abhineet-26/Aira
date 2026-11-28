@@ -255,6 +255,7 @@ class EvidenceAssessment(BaseModel):
     measured_source: str | None = None
     measured_observed_at: datetime | None = None
     forecast_status: AvailabilityStatus
+    forecast_bundle_freshness_status: Literal["fresh", "stale", "unavailable"]
     forecast_pollutant_freshness_status: Literal[
         "fresh", "stale", "mixed", "unverified", "unavailable"
     ]
