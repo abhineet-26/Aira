@@ -10,8 +10,6 @@ from datetime import datetime, timedelta, timezone
 import math
 
 from app.schemas.decision import (
-    DEFAULT_INDOOR_FUTURE_SKEW_MINUTES,
-    DEFAULT_INDOOR_STALE_MINUTES,
     DecisionEngineInput,
     EvidenceAssessment,
     EvidenceBasis,

@@ -31,7 +31,7 @@ from app.db.models import (
     apply_phase5_migrations,
     apply_phase7_migrations,
 )
-from app.db.session import create_db_engine, create_session_factory
+from app.db.session import create_db_engine, create_session_factory, normalize_database_url
 from app.main import create_app
 
 
@@ -426,3 +426,60 @@ def test_redis_distributed_rate_limiter_in_ci() -> None:
 
     # Clean up key
     Redis.from_url(redis_url).delete(f"aira:rl:{test_key}")
+
+
+def test_render_database_url_normalization_and_production_sqlite_guard() -> None:
+    assert (
+        normalize_database_url("postgres://user:pass@dpg-123:5432/aira")
+        == "postgresql+psycopg://user:pass@dpg-123:5432/aira"
+    )
+    assert (
+        normalize_database_url("postgresql://user:pass@dpg-123:5432/aira")
+        == "postgresql+psycopg://user:pass@dpg-123:5432/aira"
+    )
+    assert normalize_database_url("sqlite:///./data/aira.db") == "sqlite:///./data/aira.db"
+
+    pg_settings = Settings(
+        env="test",
+        database_url="postgres://aira_user:secret@dpg-xyz.singapore-postgres.render.com/aira",
+        _env_file=None,
+    )
+    assert pg_settings.database_url.startswith("postgresql+psycopg://")
+    assert pg_settings.is_postgresql is True
+
+    # Explicit default local SQLite is rejected in production Settings
+    with pytest.raises(ValidationError, match="Default local SQLite"):
+        Settings(env="production", database_url="sqlite:///./data/aira.db", _env_file=None)
+
+    # Omitting AIRA_DATABASE_URL in production must fail create_app() instead of using SQLite fallback
+    prod_missing_db = Settings(env="production", _env_file=None)
+    assert prod_missing_db.is_postgresql is False
+    with pytest.raises(RuntimeError, match="AIRA_DATABASE_URL"):
+        create_app(settings=prod_missing_db)
+
+    # SameSite=none without Secure cookie is rejected
+    with pytest.raises(ValidationError, match="AIRA_AUTH_COOKIE_SECURE"):
+        Settings(
+            env="development",
+            auth_cookie_samesite="none",
+            auth_cookie_secure=False,
+            _env_file=None,
+        )
+
+
+def test_render_blueprint_matches_repository_entrypoints() -> None:
+    blueprint = (_BACKEND_ROOT.parent / "render.yaml").read_text(encoding="utf-8")
+    assert "postgresMajorVersion: \"16\"" in blueprint
+    assert "plan: basic-256mb" in blueprint
+    assert "type: keyvalue" in blueprint
+    assert "rootDir: backend" in blueprint
+    assert "buildCommand: pip install -r requirements.txt" in blueprint
+    assert "preDeployCommand: alembic upgrade head" in blueprint
+    assert "startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT" in blueprint
+    assert "healthCheckPath: /api/v1/ready" in blueprint
+    assert "buildCommand: npm ci && npm run build" in blueprint
+    assert "staticPublishPath: dist" in blueprint
+    assert "source: /*" in blueprint
+    assert "destination: /index.html" in blueprint
+    assert "AIRA_ENV" in blueprint
+    assert "VITE_AIRA_DATA_MODE" in blueprint

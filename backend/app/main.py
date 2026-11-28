@@ -36,6 +36,14 @@ def _resolve_request_id(raw_header: str | None) -> str:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
+    if resolved_settings.env == "production" and (
+        "database_url" not in resolved_settings.model_fields_set
+        or resolved_settings.database_url.strip() == "sqlite:///./data/aira.db"
+    ):
+        raise RuntimeError(
+            "AIRA_DATABASE_URL must be explicitly set to a PostgreSQL database in production; "
+            "default SQLite fallback is prohibited."
+        )
     configure_logging(resolved_settings.log_level)
 
     @asynccontextmanager

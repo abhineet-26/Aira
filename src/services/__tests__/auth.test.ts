@@ -5,8 +5,10 @@ import {
   clearUserScopedBrowserCaches,
   createApiClient,
   HOUSEHOLD_ID_STORAGE_KEY,
+  isProductionDemoDisabled,
   LIVE_CHAT_HISTORY_STORAGE_KEY,
   DATA_MODE_STORAGE_KEY,
+  resolveInitialDataMode,
 } from '../apiClient';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -160,6 +162,38 @@ test('clearUserScopedBrowserCaches purges household ID and live chat history on 
     assert.equal(store.has(HOUSEHOLD_ID_STORAGE_KEY), false);
     assert.equal(store.has(LIVE_CHAT_HISTORY_STORAGE_KEY), false);
     assert.equal(store.get(DATA_MODE_STORAGE_KEY), 'live');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('production builds force live mode and ignore stale demo storage or query params unless opted in', () => {
+  const store = new Map<string, string>([[DATA_MODE_STORAGE_KEY, 'demo']]);
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window: unknown }).window = {
+    location: { search: '?mode=demo' },
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    },
+  };
+
+  try {
+    assert.equal(isProductionDemoDisabled({ PROD: true }), true);
+    assert.equal(resolveInitialDataMode({ PROD: true, VITE_AIRA_DATA_MODE: 'demo' }), 'live');
+    assert.equal(
+      isProductionDemoDisabled({ PROD: true, VITE_AIRA_ALLOW_DEMO_MODE: 'true' }),
+      false
+    );
+    assert.equal(
+      resolveInitialDataMode({ PROD: true, VITE_AIRA_ALLOW_DEMO_MODE: 'true' }),
+      'demo'
+    );
   } finally {
     if (prevWindow === undefined) {
       delete (globalThis as { window?: unknown }).window;

@@ -35,7 +35,6 @@ export const AskAiraPage: React.FC = () => {
     householdContextInput,
     purifierBoosted,
     togglePurifierBoost,
-    navigate,
     showToast,
   } = useAira();
   const { user, authStatus } = useAuth();

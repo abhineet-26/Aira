@@ -134,6 +134,51 @@ Even after Stage 1A + Stage 1B, **do NOT open Aira to commercial multi-user publ
 
 ---
 
-## 5. Release Verification Status (Pre-CI Staging / Stage 1B)
+## 5. Render Deployment Architecture & Blueprint (`render.yaml`)
 
-CI runs automatically across 4 jobs in [.github/workflows/ci.yml](../.github/workflows/ci.yml) (`backend-postgres` on `postgres:16-alpine` + `redis:7-alpine`, `backend-sqlite`, `frontend`, and `security-audits`). Record the exact latest post-push CI run & SHA in commit/release notes.
+The root [render.yaml](../render.yaml) Blueprint defines Aira's commercial Render topology in the `singapore` region (static frontend runs on Render's global CDN):
+
+| Resource | Render Type / Plan | Root / Publish | Build / Migration / Start | Health / Routing |
+|---|---|---|---|---|
+| `aira-postgres` | PostgreSQL `16` / `basic-256mb` (`ipAllowList: []`) | Managed DB `aira` | Provisioned first; `AIRA_DATABASE_URL` wired via `fromDatabase` (`postgres://` normalized to `postgresql+psycopg://`) | Private network only |
+| `aira-redis` | Key Value / `starter` (`noeviction`, `ipAllowList: []`) | Managed Redis-compatible | `AIRA_REDIS_URL` wired via `fromService` | Private network only |
+| `aira-api` | Web Service (`runtime: python`, `PYTHON_VERSION: 3.12.7`, `plan: starter`) | `rootDir: backend` | Build: `pip install -r requirements.txt` • Pre-deploy: `alembic upgrade head` • Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips='*'` | `healthCheckPath: /api/v1/ready` |
+| `aira-web` | Static Site (`runtime: static`, `NODE_VERSION: 22`) | `staticPublishPath: dist` | `SKIP_INSTALL_DEPS=true`, Build: `npm ci && npm run build` | Rewrite `/* -> /index.html` |
+
+### Blueprint Deployment & Manual Dashboard Variables
+
+1. **Sync Blueprint:** Create a new Blueprint in Render from this repository (`main` branch).
+2. **Enter Manual (`sync: false`) Environment Variables in Render Dashboard:**
+   - **On `aira-api`:**
+     - `AIRA_CORS_ORIGINS`: Exact HTTPS origin(s) of the deployed frontend (e.g., `https://aira-web.onrender.com`, comma-separated; never `*`).
+     - `DATA_GOV_IN_API_KEY`: Optional server-only CPCB API key (leave empty to keep station feed `unconfigured`).
+     - `OPENAQ_API_KEY`: Optional server-only OpenAQ v3 key.
+     - `GEMINI_API_KEY`: Leave empty until gateway controls, budget alerts, and legal review are ready.
+     - `AIRA_ASSISTANT_GATEWAY_TOKEN`: Required (`>=16` chars) only when enabling `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`.
+   - **On `aira-web`:**
+     - `VITE_API_BASE_URL`: Exact HTTPS base URL of `aira-api` (e.g., `https://aira-api.onrender.com`), then trigger a Static Site rebuild (`npm ci && npm run build`) so Vite embeds the target URL cleanly.
+3. **Production Security & Cookie Notes:**
+   - Default `AIRA_AUTH_COOKIE_SAMESITE="none"` + `AIRA_AUTH_COOKIE_SECURE="true"` supports cross-origin refresh/logout cookies across `.onrender.com` domains alongside strict `Origin` + `X-CSRF-Token` validation; switch to `"lax"` when serving frontend and API under the same custom registrable domain.
+   - `AIRA_GEMINI_PUBLIC_ACCESS_MODE` stays `"disabled"` (`503`) and `AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES` remains `"false"` until gateway quotas and a real transactional `EmailProvider` are configured.
+   - Production `aira-web` builds (`import.meta.env.PROD`) enforce `"live"` mode via `isProductionDemoDisabled()` and never silently fall back to sample fixtures.
+   - `create_app()` fails startup if `AIRA_DATABASE_URL` is omitted or targets default local SQLite (`sqlite:///./data/aira.db`).
+
+### Deployment Verification & Safe Recovery
+
+- **Verify after deploy:** Confirm `GET https://<api>/api/v1/health` and `GET https://<api>/api/v1/ready` return `200 OK`, `/docs` returns `404`, unauthenticated `/api/v1/household/profiles` returns `401`, and `POST /api/v1/auth/register` -> `GET /api/v1/auth/me` works with `Access-Control-Allow-Origin` matching `AIRA_CORS_ORIGINS`.
+- **Failed migrations & recovery:** `preDeployCommand: alembic upgrade head` aborts deploy cutover on failure so incompatible workers never start. For recovery after destructive schema changes, do **not** execute blind `alembic downgrade` against production data—restore `aira-postgres` from a managed Render snapshot / PITR restore point and roll back `aira-api` to the matching commit.
+
+---
+
+## 6. Repository Size Budget (< 10 MB Gate)
+
+- **Hard limit:** Git-tracked working-tree size (`git ls-files -z | xargs -0 -r du -b | awk '{s += $1} END {print s}'`) must stay strictly below **10 MB** across Stage 1A/1B and future stages without rewriting Git history.
+- **Protected assets retained intentionally:** Approved photography (`src/assets/images/*`), prototype design specs (`design/*`), lockfiles (`package-lock.json`, `bun.lock`), CPCB provenance documentation, test fixtures, and security docs.
+- **Excluded by `.gitignore`:** `node_modules/`, `dist/`, `build/`, `backend/.venv/`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `.coverage`, `htmlcov/`, `coverage.xml`, `*.db`, `*.sqlite*`, `backend/data/`, `*.log`, `*.tmp`, `tmp/`, and `.env*` (except `.env.example`).
+
+---
+
+## 7. Release Verification Status
+
+CI runs automatically across 4 jobs in [.github/workflows/ci.yml](../.github/workflows/ci.yml) (`backend-postgres` on `postgres:16-alpine` + `redis:7-alpine`, `backend-sqlite`, `frontend`, and `security-audits`). Record the exact latest post-push CI run, repository byte count, and SHA in release verification notes. Note that an actual live Render cloud deploy has **not** yet been executed from CI; run manual post-Blueprint verification steps in Section 5 once synced in Render.
+

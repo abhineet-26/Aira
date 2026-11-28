@@ -12,13 +12,16 @@ This document describes Aira's database engine configuration, Alembic migration 
 - **Production / CI PostgreSQL 16+ (`postgresql+psycopg://...`):**
   - Configured with `pool_pre_ping=True`, `pool_recycle=1800`, `pool_size=10`, and `max_overflow=20`.
   - Uses explicit `is True` (`confirmed_completed IS TRUE`) and dialect-native partial indexes for PostgreSQL strict Boolean and constraint semantics.
+  - Automatically normalizes Render/libpq `postgres://` and `postgresql://` connection URIs to `postgresql+psycopg://` via `normalize_database_url()` so both Alembic (`backend/alembic/env.py`) and runtime engines (`backend/app/db/session.py`) use the installed `psycopg` v3 driver consistently.
 
 ---
 
-## 2. Production Schema Management Rules
+## 2. Production Schema Management & Render Migration Rules
 
-- **No runtime DDL in production:** `backend/app/main.py` skips `init_db()` (`Base.metadata.create_all()`) whenever `AIRA_ENV="production"`. Running DDL during multi-worker FastAPI startup creates race conditions across workers.
-- **Explicit migration step required:** Run `alembic upgrade head` in a dedicated release/init job before starting application workers against PostgreSQL.
+- **No runtime DDL or SQLite fallback in production:** `backend/app/main.py` skips `init_db()` (`Base.metadata.create_all()`) whenever `AIRA_ENV="production"` and refuses to start if `AIRA_DATABASE_URL` is omitted or targets default local SQLite (`sqlite:///./data/aira.db`).
+- **Pre-deploy migration gating (`render.yaml`):** On Render (`aira-api`), `preDeployCommand: alembic upgrade head` executes in a single step after building `backend/requirements.txt` and before switching traffic to the new container instances. Any failed migration aborts the deploy rather than serving with an incompatible schema.
+- **Zero per-worker auto-migration:** Multi-worker Uvicorn processes (`--workers 2`) must never run Alembic concurrently at startup.
+- **Safe rollback & recovery:** Do **not** rely on blind `alembic downgrade` in production after destructive data/column changes. Always verify forward/backward transitions (`alembic upgrade head`, `alembic downgrade base`) in CI against PostgreSQL 16 first, take a managed PostgreSQL snapshot / Point-in-Time Recovery (PITR) checkpoint before destructive releases, and recover from failed or destructive schema deployments by redeploying the matching code revision or restoring the PostgreSQL snapshot/PITR point.
 - **Expand-and-contract discipline:** Schema changes that remove or tighten constraints/columns should be split across releases so rolling workers never read dropped columns.
 
 ---

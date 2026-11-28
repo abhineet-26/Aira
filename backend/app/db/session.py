@@ -9,9 +9,23 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.db.base import Base
-
 logger = logging.getLogger("aira.db")
+
+
+def normalize_database_url(database_url: str) -> str:
+    """Normalize Render/libpq postgres schemes to SQLAlchemy's installed psycopg v3 driver."""
+    cleaned = database_url.strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql+psycopg://" + cleaned[len("postgres://") :]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql://") :]
+    return cleaned
+
+
+def is_postgresql_database_url(database_url: str) -> bool:
+    """Return True when the normalized URL targets PostgreSQL rather than SQLite."""
+    normalized = normalize_database_url(database_url)
+    return make_url(normalized).get_backend_name() == "postgresql"
 
 
 def _ensure_sqlite_directory(database_url: str) -> None:
@@ -26,12 +40,13 @@ def _ensure_sqlite_directory(database_url: str) -> None:
 
 
 def create_db_engine(database_url: str) -> Engine:
-    """Build a SQLAlchemy Engine configured appropriately for SQLite or other backends."""
-    url = make_url(database_url)
+    """Build a SQLAlchemy Engine configured appropriately for SQLite or PostgreSQL."""
+    normalized_url = normalize_database_url(database_url)
+    url = make_url(normalized_url)
     engine_kwargs: dict[str, object] = {"pool_pre_ping": True}
 
     if url.drivername.startswith("sqlite"):
-        _ensure_sqlite_directory(database_url)
+        _ensure_sqlite_directory(normalized_url)
         engine_kwargs["connect_args"] = {"check_same_thread": False}
         if not url.database or url.database == ":memory:":
             engine_kwargs["poolclass"] = StaticPool
@@ -41,7 +56,7 @@ def create_db_engine(database_url: str) -> Engine:
         engine_kwargs["pool_size"] = 10
         engine_kwargs["max_overflow"] = 20
 
-    engine = create_engine(database_url, **engine_kwargs)
+    engine = create_engine(normalized_url, **engine_kwargs)
 
     if url.drivername.startswith("sqlite"):
         is_memory = not url.database or url.database == ":memory:"

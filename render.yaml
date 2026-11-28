@@ -1,0 +1,105 @@
+# Render Blueprint specification for commercial deployment of Aira.
+# See docs/release_readiness.md before syncing to production.
+# All paid tiers are selected intentionally; free tiers do not support
+# preDeployCommand, always-on workers, or persistent commercial capacity.
+
+databases:
+  - name: aira-postgres
+    databaseName: aira
+    user: aira_user
+    postgresMajorVersion: "16"
+    plan: basic-256mb
+    region: singapore
+    ipAllowList: []
+
+services:
+  - type: keyvalue
+    name: aira-redis
+    region: singapore
+    plan: starter
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+  - type: web
+    name: aira-api
+    runtime: python
+    rootDir: backend
+    region: singapore
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    preDeployCommand: alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/v1/ready
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: AIRA_ENV
+        value: production
+      - key: AIRA_LOG_LEVEL
+        value: INFO
+      - key: AIRA_DATABASE_URL
+        fromDatabase:
+          name: aira-postgres
+          property: connectionString
+      - key: AIRA_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: aira-redis
+          property: connectionString
+      - key: AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED
+        value: "true"
+      - key: AIRA_RATE_LIMIT_BACKEND
+        value: redis
+      - key: AIRA_JWT_SECRET
+        generateValue: true
+      - key: AIRA_JWT_ALGORITHM
+        value: HS256
+      - key: AIRA_ACCESS_TOKEN_TTL_MINUTES
+        value: "15"
+      - key: AIRA_REFRESH_TOKEN_TTL_DAYS
+        value: "14"
+      - key: AIRA_AUTH_COOKIE_SECURE
+        value: "true"
+      # Cross-origin .onrender.com static site + API require SameSite=None with Secure=true;
+      # switch to lax if both frontend and backend share an apex custom domain.
+      - key: AIRA_AUTH_COOKIE_SAMESITE
+        value: none
+      - key: AIRA_CORS_ALLOW_CREDENTIALS
+        value: "true"
+      # Set in Render Dashboard to exact frontend HTTPS origins (comma-separated, never *).
+      - key: AIRA_CORS_ORIGINS
+        sync: false
+      # Enable "true" only after wiring a real transactional EmailProvider adapter.
+      - key: AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES
+        value: "false"
+      # Fail closed in production until gateway token + spend caps are provisioned.
+      - key: AIRA_GEMINI_PUBLIC_ACCESS_MODE
+        value: disabled
+      - key: AIRA_ASSISTANT_GATEWAY_TOKEN
+        sync: false
+      - key: DATA_GOV_IN_API_KEY
+        sync: false
+      - key: OPENAQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: web
+    name: aira-web
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: VITE_AIRA_DATA_MODE
+        value: live
+      # Set in Render Dashboard to exact https://<backend-service>.onrender.com URL.
+      - key: VITE_API_BASE_URL
+        sync: false

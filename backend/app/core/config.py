@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.db.session import is_postgresql_database_url, normalize_database_url
+
 
 class Settings(BaseSettings):
     """Centralized, validated application configuration loaded from environment."""
@@ -116,7 +118,7 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
-        cleaned = value.strip()
+        cleaned = normalize_database_url(value)
         if not cleaned:
             raise ValueError("AIRA_DATABASE_URL cannot be empty")
         return cleaned
@@ -167,7 +169,24 @@ class Settings(BaseSettings):
                     )
             if self.auth_cookie_secure is False:
                 raise ValueError("AIRA_AUTH_COOKIE_SECURE cannot be false in production.")
+            if (
+                "database_url" in self.model_fields_set
+                and self.database_url.strip() == "sqlite:///./data/aira.db"
+            ):
+                raise ValueError(
+                    "Default local SQLite database URL cannot be used in production; "
+                    "configure AIRA_DATABASE_URL to PostgreSQL."
+                )
+        if self.auth_cookie_samesite == "none" and not self.effective_auth_cookie_secure:
+            raise ValueError(
+                "AIRA_AUTH_COOKIE_SAMESITE='none' requires AIRA_AUTH_COOKIE_SECURE=true."
+            )
         return self
+
+    @property
+    def is_postgresql(self) -> bool:
+        """Return True when the configured database targets PostgreSQL."""
+        return is_postgresql_database_url(self.database_url)
 
     @property
     def is_auth_configured(self) -> bool:

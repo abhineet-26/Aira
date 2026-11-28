@@ -13,7 +13,6 @@ from app.schemas.decision import (
     ConfidenceLevel,
     CostTier,
     EffortLevel,
-    EvidenceBasis,
     EvidenceCitation,
     HouseholdContextInput,
     PriorityLevel,

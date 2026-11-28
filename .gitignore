@@ -2,6 +2,12 @@ node_modules/
 build/
 dist/
 coverage/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+tmp/
+*.tmp
 .DS_Store
 *.log
 .env*
@@ -18,6 +24,8 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.eggs/
+*.egg-info/
 *.db
 *.sqlite
 *.sqlite3

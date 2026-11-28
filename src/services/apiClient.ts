@@ -69,6 +69,19 @@ function readViteEnv(): Record<string, string | undefined> {
   }
 }
 
+export function isProductionDemoDisabled(
+  envOverride?: Record<string, string | boolean | undefined>
+): boolean {
+  const env =
+    envOverride ?? (readViteEnv() as Record<string, string | boolean | undefined>);
+  const isProd = env.PROD === true || String(env.PROD ?? '').toLowerCase() === 'true';
+  const allowDemo =
+    String(env.VITE_AIRA_ALLOW_DEMO_MODE ?? '')
+      .trim()
+      .toLowerCase() === 'true';
+  return isProd && !allowDemo;
+}
+
 export function resolveApiBaseUrl(override?: string): string {
   const env = readViteEnv();
   const raw = (override ?? env.VITE_API_BASE_URL ?? DEFAULT_API_BASE_URL).trim();
@@ -76,7 +89,13 @@ export function resolveApiBaseUrl(override?: string): string {
   return cleaned || DEFAULT_API_BASE_URL;
 }
 
-export function resolveInitialDataMode(): DataMode {
+export function resolveInitialDataMode(
+  envOverride?: Record<string, string | boolean | undefined>
+): DataMode {
+  if (isProductionDemoDisabled(envOverride)) {
+    return 'live';
+  }
+
   if (typeof window !== 'undefined') {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -93,8 +112,8 @@ export function resolveInitialDataMode(): DataMode {
     }
   }
 
-  const env = readViteEnv();
-  const envMode = env.VITE_AIRA_DATA_MODE?.trim().toLowerCase();
+  const env = envOverride ?? readViteEnv();
+  const envMode = String(env.VITE_AIRA_DATA_MODE ?? '').trim().toLowerCase();
   if (envMode === 'demo' || envMode === 'live') {
     return envMode;
   }

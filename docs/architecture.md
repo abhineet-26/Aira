@@ -50,10 +50,8 @@ The frontend is a React 19 + TypeScript single-page application built with Vite 
 - **Authentication & State Orchestration (`src/context/AuthContext.tsx`, `src/context/AiraContext.tsx`):**
   - `AuthContext.tsx` manages silent session hydration on boot via `POST /api/v1/auth/refresh` (with `credentials: "include"` + CSRF double-submit header), stores the short-lived `accessToken` in React/client memory (`tokenStore` in `apiClient.ts`, **never** in `localStorage`), handles `login`, `register`, `logout`, `logoutAll`, `verifyEmail`, `resendVerification`, `requestPasswordReset`, and `confirmPasswordReset`, and wires `AuthAccountPanel.tsx` into `SettingsPage.tsx`, `AskAiraPage.tsx`, `ImpactReceiptsPage.tsx`, and the top navigation shell (`AppShell.tsx`).
   - `AiraContext.tsx` resolves initial `dataMode` (`"live"` or `"demo"`) via `resolveInitialDataMode()` in `src/services/apiClient.ts`:
-    1. URL query parameter `?mode=live|demo`
-    2. `localStorage` key `aira_data_mode_v1`
-    3. `VITE_AIRA_DATA_MODE` environment variable
-    4. Default `"live"`
+    1. When `import.meta.env.PROD` is `true` and `VITE_AIRA_ALLOW_DEMO_MODE !== "true"`, `isProductionDemoDisabled()` forces `"live"` mode and ignores `?mode=demo`, `localStorage`, and `VITE_AIRA_DATA_MODE="demo"` so production builds cannot silently fall back to demo data.
+    2. Otherwise: URL query `?mode=live|demo` -> `localStorage` (`aira_data_mode_v1`) -> `VITE_AIRA_DATA_MODE` -> `"live"`.
   - Isolates `demoHousehold`, `demoStation`, `demoHourlyForecast`, and `demoTrend24h` from `liveHousehold`, `backendHousehold`, `liveEnv`, `liveRecommendations`, `liveImpactReceipts`, and `liveImpactRhythm`.
   - Clears all user-owned state (`backendHousehold`, `liveImpactReceipts`, `liveImpactRhythm`, active `aira_household_profile_id_v1` key, and `aira_chat_history_live_v1`) whenever the authenticated `user.id` changes or signs out, and bumps monotonic request sequence counters (`householdReqSeqRef`, `envReqSeqRef`, `recReqSeqRef`, `impactReqSeqRef`) on both `dataMode` switches and auth user changes so stale responses never bleed across accounts.
   - Tracks fail-closed and unauthenticated UI states cleanly (`householdSyncStatus` including `"unauthenticated"` and `"disabled_in_production"`, `impactAuthRequired`, `impactDisabledInProduction`).
@@ -98,8 +96,9 @@ The frontend is a React 19 + TypeScript single-page application built with Vite 
 
 - **OpenAPI exposure:** `docs_url`, `redoc_url`, and `openapi_url` are enabled (`/docs`, `/redoc`, `/openapi.json`) in `development`/`test` and set to `None` when `AIRA_ENV="production"`.
 - **Lifespan startup (`backend/app/main.py`):**
-  1. Creates the SQLAlchemy engine via `create_db_engine(settings.database_url)` (PostgreSQL pooling vs. SQLite WAL/FK hooks).
-  2. Runs idempotent startup table initialization (`init_db(engine)`) **only when `env != "production"`**; `production` relies on `alembic upgrade head` (see [database_migrations.md](./database_migrations.md)).
+  1. Rejects missing `AIRA_DATABASE_URL` or default local SQLite (`sqlite:///./data/aira.db`) immediately whenever `AIRA_ENV="production"` so production can never fall back to ephemeral SQLite.
+  2. Creates the SQLAlchemy engine via `create_db_engine(settings.database_url)` (normalizing `postgres://`/`postgresql://` -> `postgresql+psycopg://`, with PostgreSQL pooling vs. SQLite WAL/FK hooks).
+  3. Runs idempotent startup table initialization (`init_db(engine)`) **only when `env != "production"`**; `production` relies on `alembic upgrade head` (run via `render.yaml` `preDeployCommand`; see [database_migrations.md](./database_migrations.md)).
   3. Initializes a shared `httpx2.AsyncClient(headers={"User-Agent": "AiraCleanAirCompanion/0.1"}, follow_redirects=False)`.
   4. Wires `EnvironmentalDataService`, `AssistantService`, distributed/fail-closed `rate_limiter` (`build_rate_limiter`), and `email_provider` (`InMemoryEmailProvider` in `test`, `MetadataOnlyEmailProvider` by default elsewhere).
   5. Mounts authenticated routers (`auth`, `household`, `impact`) in `production` **only** when `settings.is_auth_configured` (`AIRA_JWT_SECRET` >= 32 chars).

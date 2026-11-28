@@ -20,6 +20,7 @@ import {
   AiraApiError,
   clearUserScopedBrowserCaches,
   defaultApiClient,
+  isProductionDemoDisabled,
   persistDataMode,
   readStoredHouseholdId,
   resolveInitialDataMode,
@@ -286,6 +287,10 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setDataMode = useCallback(
     (nextMode: DataMode) => {
+      if (nextMode === 'demo' && isProductionDemoDisabled()) {
+        showToast('Demo mode is disabled in production builds.');
+        return;
+      }
       // Invalidate any in-flight live requests when switching mode.
       householdReqSeqRef.current += 1;
       envReqSeqRef.current += 1;

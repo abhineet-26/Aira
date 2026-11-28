@@ -8,7 +8,7 @@ from sqlalchemy.engine import make_url
 from app.core.config import Settings
 from app.db.base import Base
 import app.db.models  # noqa: F401
-from app.db.session import _ensure_sqlite_directory
+from app.db.session import _ensure_sqlite_directory, normalize_database_url
 
 config = context.config
 
@@ -21,16 +21,16 @@ target_metadata = Base.metadata
 def _resolve_database_url() -> str:
     x_args = context.get_x_argument(as_dictionary=True)
     if "db_url" in x_args and str(x_args["db_url"]).strip():
-        return str(x_args["db_url"]).strip()
+        return normalize_database_url(str(x_args["db_url"]))
     env_override = os.environ.get("AIRA_DATABASE_URL", "").strip()
     if env_override:
-        return env_override
+        return normalize_database_url(env_override)
     try:
-        return Settings(_env_file=None).database_url
+        return normalize_database_url(Settings(_env_file=None).database_url)
     except Exception:
         fallback = config.get_main_option("sqlalchemy.url")
         if fallback:
-            return fallback
+            return normalize_database_url(fallback)
         raise
 
 
