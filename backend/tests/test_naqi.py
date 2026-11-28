@@ -42,6 +42,8 @@ def _measured(
     source: str = "verified_station",
     station_id: str | None = "cpcb-dl-004",
     observed_at: datetime | None = _DEFAULT_OBS_TIME,
+    window_start: datetime | None = None,
+    window_end: datetime | None = None,
     fallback_reading: NaqiPollutantInput | None = None,
 ) -> NaqiPollutantInput:
     spec = NAQI_SPECS.get(pollutant)
@@ -53,6 +55,8 @@ def _measured(
         averaging_period_hours=avg_hours if avg_hours is not None else (spec.averaging_period_hours if spec else 24),
         valid_hours_count=valid_hours,
         observed_at=observed_at,
+        window_start=window_start,
+        window_end=window_end,
         is_stale=is_stale,
         coverage_verified=coverage_verified,
         source=source,
@@ -91,8 +95,9 @@ def test_all_eight_pollutant_breakpoint_boundaries(
 
 
 def test_cpcb_published_and_workbook_reference_examples() -> None:
-    # CPCB "About National AQI" PM2.5 examples: 31 -> 51, 45 -> 75, 58 -> 97, 60 -> 100
-    for conc, expected in [(31.0, 51), (45.0, 75), (58.0, 97), (60.0, 100)]:
+    # CPCB AQI-Calculator.xlsx stepped formula results for all four Sept 2016 PM2.5 values + 58:
+    # Engine returns 31->51, 34->56, 45->75, 58->97, 60->100 (documented engineering interpretation).
+    for conc, expected in [(31.0, 51), (34.0, 56), (45.0, 75), (58.0, 97), (60.0, 100)]:
         res = evaluate_pollutant_sub_index(_measured("pm2_5", conc))
         assert res.status == "valid"
         assert res.sub_index == expected
@@ -107,6 +112,36 @@ def test_cpcb_published_and_workbook_reference_examples() -> None:
     ]
     for pol, val, unit, avg_h, expected_aqi in workbook_cases:
         res = evaluate_pollutant_sub_index(_measured(pol, val, unit=unit, avg_hours=avg_h))
+        assert res.status == "valid"
+        assert res.sub_index == expected_aqi
+
+
+def test_cpcb_source_conflict_reconciliation_pm25_and_surrounding_breakpoints() -> None:
+    """Reconcile Sept 2016 bulletin (31->51, 34->57, 45->75, 60->100), CUPS ILO-1 rule, and workbook."""
+    from decimal import Decimal, ROUND_HALF_UP
+
+    def rhu(val: float) -> int:
+        return int(Decimal(str(val)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+    sept_2016_inputs = [31.0, 34.0, 45.0, 60.0]
+
+    # 1. Stepped workbook formula (selected engineering interpretation in Aira):
+    engine_scores = {c: evaluate_pollutant_sub_index(_measured("pm2_5", c)).sub_index for c in sept_2016_inputs}
+    assert engine_scores == {31.0: 51, 34.0: 56, 45.0: 75, 60.0: 100}
+
+    # 2. Subtract 1 from I_LO only (50..100 over 31..60): violates both 31->51 and 34->57 and 45->75.
+    ilo_minus_one_only = {c: rhu(((100 - 50) / (60 - 31)) * (c - 31) + 50) for c in sept_2016_inputs}
+    assert ilo_minus_one_only == {31.0: 50, 34.0: 55, 45.0: 74, 60.0: 100}
+
+    # 3. Continuous prior-category lower anchor (30..60 -> 50..100, i.e., subtracting 1 from both I_LO and BP_LO):
+    # Reproduces 34->57, 45->75, 60->100 cleanly, while producing 31->52 (conflicting with 31->51).
+    continuous_anchor = {c: rhu(((100 - 50) / (60 - 30)) * (c - 30) + 50) for c in sept_2016_inputs}
+    assert continuous_anchor == {31.0: 52, 34.0: 57, 45.0: 75, 60.0: 100}
+
+    # 4. Surrounding PM2.5 breakpoint transitions under Aira's truncation + workbook formula:
+    surrounding = [(29.9, 48), (30.0, 50), (30.999, 50), (31.0, 51), (59.999, 98), (60.0, 100), (60.999, 100), (61.0, 101)]
+    for conc, expected_aqi in surrounding:
+        res = evaluate_pollutant_sub_index(_measured("pm2_5", conc))
         assert res.status == "valid"
         assert res.sub_index == expected_aqi
 
@@ -271,6 +306,111 @@ def test_ozone_fallback_pairing_rejects_mismatched_pollutant_station_and_window(
         )
     )
     assert missing_ts.status == "incompatible_window"
+
+
+def test_timezone_naive_timestamps_rejected_and_offsets_preserved() -> None:
+    ist = timezone(timedelta(hours=5, minutes=30))
+    naive_dt = datetime(2026, 11, 28, 13, 30)
+    aware_ist = datetime(2026, 11, 28, 13, 30, tzinfo=ist)
+    aware_utc = datetime(2026, 11, 28, 7, 30, tzinfo=timezone.utc)  # 13:00 IST == -30m before primary
+
+    # 1. Naive primary observed_at rejected across pollutants
+    naive_primary = evaluate_pollutant_sub_index(_measured("pm2_5", 45.0, observed_at=naive_dt))
+    assert naive_primary.status == "invalid_timestamp"
+    assert naive_primary.sub_index is None
+
+    # 2. Naive fallback observed_at rejected (never silently coerced to UTC)
+    naive_fb = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 220.0, avg_hours=8, observed_at=aware_utc,
+            fallback_reading=_measured("o3", 240.0, avg_hours=1, observed_at=naive_dt),
+        )
+    )
+    assert naive_fb.status == "invalid_timestamp"
+    assert naive_fb.sub_index is None
+
+    # 3. Naive window bounds rejected
+    naive_win = evaluate_pollutant_sub_index(
+        _measured("pm2_5", 45.0, observed_at=aware_ist, window_start=naive_dt, window_end=aware_ist)
+    )
+    assert naive_win.status == "invalid_timestamp"
+
+    # 4. Mixed explicit timezone offsets (+05:30 primary vs UTC fallback) compare cleanly & preserve offsets
+    mixed_tz = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 220.0, avg_hours=8, observed_at=aware_ist,
+            fallback_reading=_measured("o3", 240.0, avg_hours=1, observed_at=aware_utc),
+        )
+    )
+    assert mixed_tz.status == "valid"
+    assert mixed_tz.fallback_used is True
+    assert mixed_tz.observed_at == aware_utc
+    assert mixed_tz.primary_metadata is not None
+    assert mixed_tz.primary_metadata.observed_at is not None
+    assert mixed_tz.primary_metadata.observed_at.utcoffset() == timedelta(hours=5, minutes=30)
+
+
+def test_o3_explicit_evaluation_window_precedes_single_timestamp_heuristic() -> None:
+    ist = timezone(timedelta(hours=5, minutes=30))
+    p_start = datetime(2026, 11, 28, 0, 0, tzinfo=timezone.utc)
+    p_end = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
+
+    # 1. Explicit matching windows accept valid 1h sub-window (even in +05:30 offset and omitted observed_at)
+    fb_start_ist = datetime(2026, 11, 28, 12, 30, tzinfo=ist)  # 07:00 UTC
+    fb_end_ist = datetime(2026, 11, 28, 13, 30, tzinfo=ist)    # 08:00 UTC
+    valid_explicit = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 225.0, avg_hours=8, observed_at=None, window_start=p_start, window_end=p_end,
+            fallback_reading=_measured(
+                "o3", 240.0, avg_hours=1, observed_at=None, window_start=fb_start_ist, window_end=fb_end_ist,
+            ),
+        )
+    )
+    assert valid_explicit.status == "valid"
+    assert valid_explicit.fallback_used is True
+    assert valid_explicit.sub_index == 307
+    assert valid_explicit.fallback_metadata is not None
+    assert valid_explicit.fallback_metadata.window_start == fb_start_ist
+    assert valid_explicit.fallback_metadata.window_end == fb_end_ist
+
+    # 2. Disjoint explicit window (08:00..09:00 UTC) MUST be rejected even though observed_at (08:45)
+    #    would fall inside single-timestamp [T-8h, T+1h] around p_end (08:00 UTC).
+    disjoint_explicit = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 225.0, avg_hours=8, observed_at=p_end, window_start=p_start, window_end=p_end,
+            fallback_reading=_measured(
+                "o3", 240.0, avg_hours=1,
+                observed_at=datetime(2026, 11, 28, 8, 45, tzinfo=timezone.utc),
+                window_start=datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc),
+                window_end=datetime(2026, 11, 28, 9, 0, tzinfo=timezone.utc),
+            ),
+        )
+    )
+    assert disjoint_explicit.status == "incompatible_window"
+    assert disjoint_explicit.sub_index is None
+
+    # 3. Same-station, freshness, coverage_verified, and >=16h checks remain enforced even with valid windows
+    bad_station = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 225.0, avg_hours=8, station_id="cpcb-dl-004", window_start=p_start, window_end=p_end,
+            fallback_reading=_measured(
+                "o3", 240.0, avg_hours=1, station_id="cpcb-dl-999",
+                window_start=fb_start_ist, window_end=fb_end_ist,
+            ),
+        )
+    )
+    assert bad_station.status == "mismatched_station"
+
+    unverified_cov = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 225.0, avg_hours=8, window_start=p_start, window_end=p_end,
+            fallback_reading=_measured(
+                "o3", 240.0, avg_hours=1, coverage_verified=False,
+                window_start=fb_start_ist, window_end=fb_end_ist,
+            ),
+        )
+    )
+    assert unverified_cov.status == "unverified_coverage"
 
 
 def test_unknown_freshness_fails_closed_for_primary_overall_and_fallback() -> None:

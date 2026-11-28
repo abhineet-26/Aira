@@ -34,6 +34,7 @@ PollutantInterpretationStatus = Literal[
     "ineligible_source",
     "invalid_fallback_pollutant",
     "mismatched_station",
+    "invalid_timestamp",
     "incompatible_window",
 ]
 
@@ -50,6 +51,8 @@ class NaqiPollutantInput(BaseModel):
     averaging_period_hours: int | None = None
     valid_hours_count: int | None = None
     observed_at: datetime | None = None
+    window_start: datetime | None = None
+    window_end: datetime | None = None
     is_stale: bool | None = None
     coverage_verified: bool = False
     source: str | None = None
@@ -69,6 +72,8 @@ class PollutantObservationMetadata(BaseModel):
     averaging_period_hours: int | None = None
     valid_hours_count: int | None = None
     observed_at: datetime | None = None
+    window_start: datetime | None = None
+    window_end: datetime | None = None
     is_stale: bool | None = None
     coverage_verified: bool = False
 

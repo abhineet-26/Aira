@@ -2,36 +2,54 @@
 
 No network I/O, no forecast substitution, and no LLMs.
 
-Official CPCB methodology vs. inspected workbook & engineering assumptions:
-1. Sub-index formula & integer rounding (0-400 across Good..Very Poor):
-   Uses published CPCB stepped brackets and I_p = ((I_Hi - I_Lo)/(BP_Hi - BP_Lo)) *
-   (Cp - BP_Lo) + I_Lo with ROUND_HALF_UP integer rounding, matching Excel
-   ROUND(..., 0) in https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xlsx.
-2. Concentration precision / truncation (engineering assumption documented clearly):
-   Secondary CPCB summaries describe Cp as the truncated concentration, whereas
-   the inspected AQI-Calculator.xlsx workbook passes raw cell values into
-   MATCH(C, Conc_Low, 1) without TRUNC/ROUNDDOWN (causing un-truncated values
-   like PM2.5=30.999 or CO=1.099 to overshoot Good's 0-50 index band). Because
-   the original CUPS/82/2014-15 PDF could not be retrieved directly here, Aira
-   documents truncation to each pollutant's published breakpoint precision
-   (integer for PM2.5, PM10, NO2, SO2, O3, NH3; 0.1 for CO and Pb) as an
-   explicit engineering precision rule applied before bracket matching.
-3. Freshness & coverage fail-closed policy:
-   Requires explicit `is_stale=False` (rejecting `None` as `unverified_freshness`),
-   `coverage_verified=True`, prescribed averaging period, and `valid_hours_count`
-   in 16..24.
+Official CPCB methodology vs. conflicting sources & engineering interpretations:
+1. Sub-index formula reconciliation (genuine conflict across CPCB sources; engineering
+   interpretation documented rather than forced to match conflicting examples):
+   - Primary inspected CPCB spreadsheet (`https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xlsx`,
+     `sheet1.xml` & `sheet2.xml`) uses published stepped breakpoints `(BP_Lo, BP_Hi, I_Lo, I_Hi)`
+     without subtracting 1 from `I_Lo` (`PM2.5` Band 2: `31..60 -> 51..100`) and evaluates
+     `ROUND(((I_Hi - I_Lo)/(BP_Hi - BP_Lo)) * (Cp - BP_Lo) + I_Lo, 0)`.
+     For `PM2.5`: `31 -> 51`, `34 -> 56` (raw `56.07`), `45 -> 75` (`74.66`), `58 -> 97` (`96.62`),
+     `60 -> 100`.
+   - CPCB `CUPS/82/2014-15` describes `"Subtract one from ILO, if ILO is greater than 50"`
+     (referenced from secondary citations; `FINAL-REPORT_AQI_.pdf` could not be retrieved directly
+     because CPCB endpoints returned SPA HTML or timed out), while CPCB's September 2016 AQI
+     bulletin worked examples cite `PM2.5 = 31 -> 51`, `34 -> 57`, `45 -> 75`, `60 -> 100`.
+   - Mathematical reconciliation shows those sources conflict and cannot be reconciled by a single
+     linear rule with `ROUND_HALF_UP`:
+       * Subtracting 1 from `I_Lo` alone (`50..100` over `31..60`) yields `31 -> 50`, `34 -> 55`,
+         `45 -> 74`, breaking both `31 -> 51` and `34 -> 57`.
+       * Subtracting 1 from `I_Lo` AND shifting `BP_Lo` to the continuous prior upper bound
+         `prev_BP_Hi = 30` (`50..100` over `30..60`, i.e., `50/30 * Cp`) yields `34 -> 57` (`56.67`),
+         `45 -> 75`, `58 -> 97` (`96.67`), `60 -> 100`, but yields `31 -> 52` (`51.67`), breaking
+         `31 -> 51`.
+       * Only mixing discrete category-floor lookup at `31 -> 51` with continuous `(30, 50)` linear
+         interpolation at `34, 45`, or replacing `ROUND` with `ceil` on stepped bounds (`ceil(56.07)=57`),
+         produces all four 2016 bulletin values simultaneously.
+   - Accordingly, Aira's use of the inspected `AQI-Calculator.xlsx` stepped `(BP_Lo, BP_Hi, I_Lo, I_Hi)`
+     formula + `ROUND_HALF_UP` is explicitly classified as a documented **engineering
+     interpretation**, not an ambiguity-free official CPCB formula.
+2. Concentration precision / truncation (engineering precision assumption):
+   Secondary CPCB summaries describe `Cp` as truncated to published table precision, whereas the
+   inspected `AQI-Calculator.xlsx` workbook omits `TRUNC`/`ROUNDDOWN`. Because truncation prevents
+   fractional values (e.g. `PM2.5 = 30.999`, `CO = 1.099`, `Pb = 0.599`) from falling into stepped
+   table gaps or overshooting categories, Aira truncates `Cp` toward zero (`integer` for
+   PM2.5/PM10/NO2/SO2/O3/NH3; `0.1` for CO/Pb) before lookup.
+3. Freshness, timezone, & coverage fail-closed policy:
+   Requires explicit `is_stale=False`, `coverage_verified=True`, prescribed averaging period,
+   `valid_hours_count` in `16..24`, and timezone-aware timestamps (rejecting naive `datetime`).
 4. Ozone (O3) 1-hour fallback above 208 ug/m3:
-   Uses 8-hour O3 when truncated Cp <= 208 ug/m3. When > 208 ug/m3, requires a
-   paired 1-hour O3 observation from the same verified station (`station_id`) within
-   the compatible 8-hour evaluation window ([T-8h, T+1h]), also satisfying
-   `is_stale=False`, `coverage_verified=True`, and `>=16` valid hours.
+   Uses 8-hour O3 when truncated `Cp <= 208 ug/m3`. When `> 208 ug/m3`, requires a paired 1-hour O3
+   observation from the same verified station (`station_id`) with `is_stale=False`,
+   `coverage_verified=True`, `>=16` valid hours, and compatible evaluation window. Window pairing
+   prefers explicit `[window_start, window_end]` metadata when provided; only when explicit bounds
+   are absent does it infer compatibility from single timestamps via `[T-8h, T+1h]` as an
+   engineering pairing assumption.
 5. Severe category boundary convention (> BP_400):
-   Published CPCB tables list Very Poor ending at BP_400 (e.g., 250 PM2.5) and
-   Severe as open-ended ('250+', '430+'), whereas AQI-Calculator.xlsx Band 6
-   starts at 251/431 with workbook-specific upper bounds and no >500 cap. Aira
-   treats truncated Cp <= BP_400 as Very Poor (400 max) and Cp > BP_400 as Severe,
-   retaining concentration + category='Severe' + exceeds_severe_threshold=True
-   while withholding an unverified numeric score (None).
+   Published CPCB tables list Very Poor ending at `BP_400` and Severe as open-ended (`250+`, etc.),
+   whereas `AQI-Calculator.xlsx` Band 6 uses workbook-specific upper bounds. Aira keeps truncated
+   `Cp <= BP_400` as Very Poor (`<=400`) and classifies `Cp > BP_400` as Severe with numeric score
+   withheld (`None`).
 """
 
 from dataclasses import dataclass
@@ -56,10 +74,10 @@ O3_WINDOW_LOOKBACK = timedelta(hours=8)
 O3_WINDOW_FUTURE_SKEW = timedelta(hours=1)
 
 METHODOLOGY_NOTES: list[str] = [
-    "Official CPCB stepped breakpoints (Good through Very Poor, AQI 0-400) with ROUND_HALF_UP integer rounding (matching ROUND(..., 0) in AQI-Calculator.xlsx).",
+    "Engineering interpretation for sub-index interpolation: uses stepped breakpoints from inspected CPCB AQI-Calculator.xlsx with ROUND_HALF_UP (gives PM2.5 31->51, 34->56, 45->75, 60->100; conflicts with CPCB Sept 2016 bulletin 34->57 under continuous (30, 50) anchors, which in turn gives 31->52).",
     "Engineering precision assumption: concentrations are truncated toward zero to published table precision (integer for PM2.5/PM10/NO2/SO2/O3/NH3; 0.1 for CO/Pb) before lookup; AQI-Calculator.xlsx itself does not call TRUNC.",
-    "Fail-closed freshness & coverage: explicit is_stale=False, coverage_verified=True, and 16-24 valid hours are required for every reading.",
-    "O3 fallback rule: 8-hour O3 is used when <= 208 ug/m3; when > 208 ug/m3, a verified 1-hour O3 reading from the same station_id and compatible [T-8h, T+1h] window is required.",
+    "Fail-closed freshness, timezone, & coverage: explicit is_stale=False, coverage_verified=True, 16-24 valid hours, and timezone-aware timestamps are required for every reading.",
+    "O3 fallback rule: 8-hour O3 is used when <= 208 ug/m3; when > 208 ug/m3, a verified 1-hour O3 reading from the same station_id is required, preferring explicit [window_start, window_end] bounds and otherwise applying the [T-8h, T+1h] engineering pairing assumption.",
     "Severe (>BP_400) boundary convention: truncated Cp <= BP_400 stays Very Poor (<=400); Cp > BP_400 is Severe with measured concentration retained and exact numeric AQI withheld.",
 ]
 
@@ -248,10 +266,37 @@ def _round_half_up(value: float) -> int:
     return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def _to_utc(dt: datetime) -> datetime:
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
+def _is_tz_aware(dt: datetime | None) -> bool:
+    return dt is not None and dt.tzinfo is not None and dt.utcoffset() is not None
+
+
+def _to_utc(dt: datetime, label: str = "timestamp") -> datetime:
+    """Convert timezone-aware datetime to UTC; reject timezone-naive datetimes."""
+    if not _is_tz_aware(dt):
+        raise ValueError(f"{label} is timezone-naive; an explicit timezone offset or UTC is required.")
     return dt.astimezone(timezone.utc)
+
+
+def _validate_item_timestamps(item: NaqiPollutantInput) -> str | None:
+    """Reject timezone-naive timestamps or inverted/partial explicit evaluation windows."""
+    for field_name, dt in (
+        ("observed_at", item.observed_at),
+        ("window_start", item.window_start),
+        ("window_end", item.window_end),
+    ):
+        if dt is not None and not _is_tz_aware(dt):
+            return (
+                f"{field_name} is timezone-naive; an explicit timezone offset (e.g. +05:30 or UTC) is required."
+            )
+
+    if (item.window_start is None) != (item.window_end is None):
+        return "Both window_start and window_end are required when explicit evaluation-window bounds are supplied."
+
+    if item.window_start is not None and item.window_end is not None:
+        if _to_utc(item.window_start, "window_start") > _to_utc(item.window_end, "window_end"):
+            return "window_start cannot be later than window_end."
+
+    return None
 
 
 def _build_metadata(
@@ -267,6 +312,8 @@ def _build_metadata(
         averaging_period_hours=item.averaging_period_hours,
         valid_hours_count=item.valid_hours_count,
         observed_at=item.observed_at,
+        window_start=item.window_start,
+        window_end=item.window_end,
         is_stale=item.is_stale,
         coverage_verified=item.coverage_verified,
     )
@@ -384,6 +431,14 @@ def _validate_observation(
             ),
         )
 
+    ts_error = _validate_item_timestamps(item)
+    if ts_error is not None:
+        return None, PollutantSubIndexResult(
+            **base_kwargs,
+            status="invalid_timestamp",
+            reason=ts_error,
+        )
+
     if (
         item.valid_hours_count is None
         or item.valid_hours_count < MIN_VALID_HOURS
@@ -408,7 +463,7 @@ def _validate_o3_fallback_pairing(
     fallback_meta: PollutantObservationMetadata,
     fallback_reason: str,
 ) -> PollutantSubIndexResult | None:
-    """Verify pollutant identity, station identity, and evaluation window compatibility."""
+    """Verify pollutant identity, station identity, timezone-aware timestamps, and window compatibility."""
     fb_truncated = fallback_meta.truncated_value
     base_kwargs = {
         "pollutant": spec.canonical_name,
@@ -452,21 +507,91 @@ def _validate_o3_fallback_pairing(
             reason=f"O3 1-hour fallback station_id '{fb_station}' does not match 8-hour station_id '{p_station}'.",
         )
 
-    if primary.observed_at is None or fallback.observed_at is None:
+    # Validate timezone awareness on primary and fallback timestamps/windows before comparing instants.
+    for role_label, obs in (("8-hour O3", primary), ("1-hour O3 fallback", fallback)):
+        ts_error = _validate_item_timestamps(obs)
+        if ts_error is not None:
+            return PollutantSubIndexResult(
+                **base_kwargs,
+                status="invalid_timestamp",
+                reason=f"{role_label} timestamp error: {ts_error}",
+            )
+
+    has_primary_window = primary.window_start is not None and primary.window_end is not None
+    has_fb_window = fallback.window_start is not None and fallback.window_end is not None
+
+    if has_primary_window:
+        p_start = _to_utc(primary.window_start, "primary.window_start")  # type: ignore[arg-type]
+        p_end = _to_utc(primary.window_end, "primary.window_end")  # type: ignore[arg-type]
+        if has_fb_window:
+            fb_start = _to_utc(fallback.window_start, "fallback.window_start")  # type: ignore[arg-type]
+            fb_end = _to_utc(fallback.window_end, "fallback.window_end")  # type: ignore[arg-type]
+            if not (p_start <= fb_start and fb_end <= p_end):
+                return PollutantSubIndexResult(
+                    **base_kwargs,
+                    status="incompatible_window",
+                    reason=(
+                        f"Explicit 1-hour O3 window [{fb_start.isoformat()}, {fb_end.isoformat()}] falls outside the explicit 8-hour evaluation window [{p_start.isoformat()}, {p_end.isoformat()}]."
+                    ),
+                )
+            return None
+
+        if fallback.observed_at is None:
+            return PollutantSubIndexResult(
+                **base_kwargs,
+                status="incompatible_window",
+                reason="1-hour O3 fallback must provide explicit window bounds or observed_at to verify compatibility with the 8-hour evaluation window.",
+            )
+        fb_obs = _to_utc(fallback.observed_at, "fallback.observed_at")
+        if not (p_start <= fb_obs <= p_end):
+            return PollutantSubIndexResult(
+                **base_kwargs,
+                status="incompatible_window",
+                reason=(
+                    f"1-hour O3 timestamp ({fb_obs.isoformat()}) falls outside the explicit 8-hour evaluation window [{p_start.isoformat()}, {p_end.isoformat()}]."
+                ),
+            )
+        return None
+
+    # No explicit primary window: fall back to engineering pairing assumption [T-8h, T+1h] around primary observed_at.
+    if primary.observed_at is None:
         return PollutantSubIndexResult(
             **base_kwargs,
             status="incompatible_window",
-            reason="Both 8-hour and 1-hour O3 readings must include timestamps to verify a compatible evaluation window.",
+            reason="8-hour O3 reading must include explicit [window_start, window_end] or observed_at to verify evaluation window compatibility.",
         )
 
-    p_utc = _to_utc(primary.observed_at)
-    fb_utc = _to_utc(fallback.observed_at)
-    if not (p_utc - O3_WINDOW_LOOKBACK <= fb_utc <= p_utc + O3_WINDOW_FUTURE_SKEW):
+    p_obs = _to_utc(primary.observed_at, "primary.observed_at")
+    inferred_start = p_obs - O3_WINDOW_LOOKBACK
+    inferred_end = p_obs + O3_WINDOW_FUTURE_SKEW
+
+    if has_fb_window:
+        fb_start = _to_utc(fallback.window_start, "fallback.window_start")  # type: ignore[arg-type]
+        fb_end = _to_utc(fallback.window_end, "fallback.window_end")  # type: ignore[arg-type]
+        if not (inferred_start <= fb_start and fb_end <= inferred_end):
+            return PollutantSubIndexResult(
+                **base_kwargs,
+                status="incompatible_window",
+                reason=(
+                    f"1-hour O3 window [{fb_start.isoformat()}, {fb_end.isoformat()}] falls outside inferred [T-8h, T+1h] pairing window [{inferred_start.isoformat()}, {inferred_end.isoformat()}]."
+                ),
+            )
+        return None
+
+    if fallback.observed_at is None:
+        return PollutantSubIndexResult(
+            **base_kwargs,
+            status="incompatible_window",
+            reason="Both 8-hour and 1-hour O3 readings must include timestamps (or explicit evaluation windows) to verify compatibility.",
+        )
+
+    fb_utc = _to_utc(fallback.observed_at, "fallback.observed_at")
+    if not (inferred_start <= fb_utc <= inferred_end):
         return PollutantSubIndexResult(
             **base_kwargs,
             status="incompatible_window",
             reason=(
-                f"1-hour O3 timestamp ({fb_utc.isoformat()}) falls outside the 8-hour evaluation window ending at {p_utc.isoformat()}."
+                f"1-hour O3 timestamp ({fb_utc.isoformat()}) falls outside the engineering [T-8h, T+1h] pairing window ending at {p_obs.isoformat()}."
             ),
         )
 
