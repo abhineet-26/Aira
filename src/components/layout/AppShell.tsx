@@ -37,6 +37,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const {
     activeRoute,
     navigate,
+    dataMode,
+    setDataMode,
+    envStatus,
+    liveEnv,
+    indoorZones,
     household,
     station,
     purifierBoosted,
@@ -48,6 +53,29 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const livingRoomDisplayAqi = purifierBoosted ? 18 : 32;
   const livingRoomModeLabel = purifierBoosted ? 'Boost Active' : 'Eco Active';
+  const latestLiveZone = dataMode === 'live' ? indoorZones[0] ?? null : null;
+
+  const headerPillLabel =
+    dataMode === 'demo'
+      ? `${station.city} · Demo AQI ${station.aqi}`
+      : envStatus === 'loading'
+      ? `Connecting · ${household.cityShort}`
+      : envStatus === 'error'
+      ? 'Backend Offline'
+      : liveEnv?.indianNaqi.status === 'valid' && liveEnv.indianNaqi.aqi !== null
+      ? `${liveEnv.locationLabel} · NAQI ${liveEnv.indianNaqi.aqi}`
+      : `${liveEnv?.locationLabel || household.cityShort} · NAQI Unavailable`;
+
+  const mobilePillLabel =
+    dataMode === 'demo'
+      ? `${station.city} · Demo ${station.aqi}`
+      : envStatus === 'loading'
+      ? 'Connecting...'
+      : envStatus === 'error'
+      ? 'API Offline'
+      : liveEnv?.indianNaqi.status === 'valid' && liveEnv.indianNaqi.aqi !== null
+      ? `${liveEnv.locationLabel} · ${liveEnv.indianNaqi.aqi}`
+      : `${liveEnv?.locationLabel || household.cityShort} · NAQI N/A`;
 
   return (
     <div className="min-h-screen bg-surface text-on-surface flex flex-col">
@@ -130,24 +158,70 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             onClick={() => navigate('indoor-air-coach')}
             className="p-space-sm rounded-xl bg-surface-container border border-surface-variant flex flex-col gap-space-xs text-left hover:bg-surface-container-high transition-colors"
           >
-            <div className="flex items-center justify-between w-full">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                Active Node
-              </span>
-              <span className="flex items-center gap-1 font-label-sm text-label-sm text-secondary font-medium">
-                <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
-                Sample
-              </span>
-            </div>
-            <div className="flex items-center gap-space-xs">
-              <MaterialIcon name="mode_fan" className="text-lg text-primary" />
-              <span className="font-body-sm text-body-sm text-on-surface font-medium truncate">
-                Living Room Purifier
-              </span>
-            </div>
-            <span className="font-label-sm text-label-sm text-on-surface-variant pl-6">
-              {livingRoomModeLabel} · {livingRoomDisplayAqi} AQI
-            </span>
+            {dataMode === 'demo' ? (
+              <>
+                <div className="flex items-center justify-between w-full">
+                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                    Active Node
+                  </span>
+                  <span className="flex items-center gap-1 font-label-sm text-label-sm text-secondary font-medium">
+                    <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
+                    Sample
+                  </span>
+                </div>
+                <div className="flex items-center gap-space-xs">
+                  <MaterialIcon name="mode_fan" className="text-lg text-primary" />
+                  <span className="font-body-sm text-body-sm text-on-surface font-medium truncate">
+                    Living Room Purifier
+                  </span>
+                </div>
+                <span className="font-label-sm text-label-sm text-on-surface-variant pl-6">
+                  {livingRoomModeLabel} · {livingRoomDisplayAqi} AQI
+                </span>
+              </>
+            ) : latestLiveZone ? (
+              <>
+                <div className="flex items-center justify-between w-full">
+                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                    Indoor Log
+                  </span>
+                  <span className="font-label-sm text-label-sm text-secondary font-medium capitalize">
+                    {latestLiveZone.classification}
+                  </span>
+                </div>
+                <div className="flex items-center gap-space-xs">
+                  <MaterialIcon name="sensors" className="text-lg text-primary" />
+                  <span className="font-body-sm text-body-sm text-on-surface font-medium truncate">
+                    {latestLiveZone.name}
+                  </span>
+                </div>
+                <span className="font-label-sm text-label-sm text-on-surface-variant pl-6">
+                  {latestLiveZone.pm25 !== null
+                    ? `${latestLiveZone.pm25} µg/m³ PM2.5`
+                    : latestLiveZone.statusLabel}
+                </span>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between w-full">
+                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                    Indoor Air
+                  </span>
+                  <span className="font-label-sm text-label-sm text-outline font-medium">
+                    Manual Log
+                  </span>
+                </div>
+                <div className="flex items-center gap-space-xs">
+                  <MaterialIcon name="sensors_off" className="text-lg text-outline" />
+                  <span className="font-body-sm text-body-sm text-on-surface font-medium truncate">
+                    No room reading logged
+                  </span>
+                </div>
+                <span className="font-label-sm text-label-sm text-on-surface-variant pl-6">
+                  Tap to record indoor PM2.5
+                </span>
+              </>
+            )}
           </button>
 
           <div className="flex flex-col gap-space-xs">
@@ -227,15 +301,51 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
 
           <div className="flex items-center gap-space-md relative">
+            <div
+              className="inline-flex p-0.5 rounded-full bg-surface-container border border-surface-variant"
+              role="group"
+              aria-label="Data mode"
+            >
+              <button
+                type="button"
+                onClick={() => setDataMode('live')}
+                className={`px-2.5 py-1 rounded-full font-label-sm text-label-sm transition-colors ${
+                  dataMode === 'live'
+                    ? 'bg-primary-container text-on-primary shadow-xs'
+                    : 'text-on-surface-variant hover:text-primary'
+                }`}
+              >
+                Live API
+              </button>
+              <button
+                type="button"
+                onClick={() => setDataMode('demo')}
+                className={`px-2.5 py-1 rounded-full font-label-sm text-label-sm transition-colors ${
+                  dataMode === 'demo'
+                    ? 'bg-secondary-container text-on-secondary-fixed-variant shadow-xs'
+                    : 'text-on-surface-variant hover:text-primary'
+                }`}
+              >
+                Demo
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => navigate('routine-radar')}
-              className="flex items-center gap-space-xs px-space-sm py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md hover:bg-surface-container-high transition-colors whitespace-nowrap"
+              onClick={() => navigate('today')}
+              className={`flex items-center gap-space-xs px-space-sm py-1.5 rounded-full font-label-md text-label-md transition-colors whitespace-nowrap ${
+                dataMode === 'live' && envStatus === 'error'
+                  ? 'bg-error-container text-on-error-container'
+                  : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+              }`}
             >
-              <MaterialIcon name="cloud" className="text-sm text-secondary" />
-              <span>
-                {station.city} · Demo AQI {station.aqi}
-              </span>
+              <MaterialIcon
+                name={dataMode === 'live' && envStatus === 'error' ? 'cloud_off' : 'cloud'}
+                className={`text-sm ${
+                  dataMode === 'live' && envStatus === 'error' ? 'text-error' : 'text-secondary'
+                }`}
+              />
+              <span>{headerPillLabel}</span>
             </button>
 
             <button
@@ -285,10 +395,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   className="p-space-sm rounded-xl bg-surface-container-low hover:bg-surface-container text-left flex flex-col gap-0.5 transition-colors"
                 >
                   <span className="font-label-sm text-label-sm text-secondary">
-                    Optimal Window · 14:00–16:00
+                    {dataMode === 'demo' ? 'Optimal Window · 14:00–16:00' : 'Routine & Recommendations'}
                   </span>
                   <span className="font-body-sm text-body-sm text-on-surface">
-                    Afternoon dispersion lifts particulates to ~110 AQI.
+                    {dataMode === 'demo'
+                      ? 'Afternoon dispersion lifts particulates to ~110 AQI (Sample).'
+                      : 'Inspect exposure-protection vs. emissions-reduction rules.'}
                   </span>
                 </button>
                 <button
@@ -300,10 +412,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   className="p-space-sm rounded-xl bg-surface-container-low hover:bg-surface-container text-left flex flex-col gap-0.5 transition-colors"
                 >
                   <span className="font-label-sm text-label-sm text-on-tertiary-fixed-variant">
-                    Indoor Safeguard · Kitchen
+                    Indoor Air Coach
                   </span>
                   <span className="font-body-sm text-body-sm text-on-surface">
-                    Run kitchen exhaust 5 mins prior to evening cooking.
+                    {dataMode === 'demo'
+                      ? 'Run kitchen exhaust 5 mins prior to evening cooking.'
+                      : 'Log indoor PM2.5 readings & review indoor ventilation guidance.'}
                   </span>
                 </button>
               </div>
@@ -324,13 +438,31 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </button>
               <button
                 type="button"
-                onClick={() => navigate('neighbourhood-circle')}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low text-secondary"
-                title="Open Neighbourhood Circle"
+                onClick={() => setDataMode(dataMode === 'live' ? 'demo' : 'live')}
+                className={`px-2 py-0.5 rounded-full font-label-sm text-[11px] font-semibold shrink-0 ${
+                  dataMode === 'live'
+                    ? 'bg-primary-container text-on-primary'
+                    : 'bg-secondary-container text-on-secondary-fixed-variant'
+                }`}
+                title="Toggle Live API vs Demo mode"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
-                <span className="font-label-sm text-label-sm truncate max-w-[155px]">
-                  {station.city} · Demo {station.aqi}
+                {dataMode === 'live' ? 'Live' : 'Demo'}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('today')}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low text-secondary min-w-0"
+                title="View Today air status"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    dataMode === 'live' && envStatus === 'error'
+                      ? 'bg-error'
+                      : 'bg-secondary animate-pulse'
+                  }`}
+                />
+                <span className="font-label-sm text-label-sm truncate max-w-[120px]">
+                  {mobilePillLabel}
                 </span>
               </button>
             </div>

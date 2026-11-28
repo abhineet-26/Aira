@@ -7,12 +7,14 @@ interface AqiTrendChartProps {
   data: AqiTrendPoint[];
   stationName: string;
   compact?: boolean;
+  emptyMessage?: string;
 }
 
 export const AqiTrendChart: React.FC<AqiTrendChartProps> = ({
   data,
   stationName,
   compact = false,
+  emptyMessage,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const xAxisRef = useRef<SVGGElement | null>(null);
@@ -164,8 +166,29 @@ export const AqiTrendChart: React.FC<AqiTrendChartProps> = ({
   };
 
   if (!chartGeometry || !activePoint) {
-    return null;
+    return (
+      <div className="flex flex-col gap-space-xs py-space-md text-on-surface-variant">
+        <div className="flex items-center gap-2">
+          <MaterialIcon name="show_chart" className="text-lg text-outline" />
+          <span className="font-headline-sm text-headline-sm text-primary">
+            Hourly Trajectory Unavailable
+          </span>
+        </div>
+        <p className="font-body-sm text-body-sm">
+          {emptyMessage ||
+            'Hourly forecast or station series is not currently available from the backend.'}
+        </p>
+      </div>
+    );
   }
+
+  const isForecastSeries = activePoint.classification === 'forecast';
+  const indexLabel =
+    activePoint.indexSystem === 'european_aqi'
+      ? 'EAQI'
+      : activePoint.indexSystem === 'us_aqi'
+      ? 'US AQI'
+      : 'AQI';
 
   const activeX = chartGeometry.xScale(activeIndex);
   const activeY = chartGeometry.yScale(activePoint.aqi);
@@ -183,14 +206,16 @@ export const AqiTrendChart: React.FC<AqiTrendChartProps> = ({
                   : 'font-headline-md text-headline-md text-primary'
               }
             >
-              Last 24 Hours AQI Trend
+              {isForecastSeries ? '24h Forecast Trajectory' : 'Last 24 Hours AQI Trend'}
             </h2>
             <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-[11px] font-medium">
-              Sample 24h Station History
+              {isForecastSeries
+                ? 'Open-Meteo Model · Not Indian NAQI'
+                : 'Sample 24h Station History'}
             </span>
           </div>
           <span className="font-body-sm text-body-sm text-on-surface-variant">
-            {stationName} · Hover or tap any hour to inspect AQI &amp; PM2.5
+            {stationName} · Hover or tap any hour to inspect {indexLabel} &amp; PM2.5
           </span>
         </div>
 
@@ -217,7 +242,9 @@ export const AqiTrendChart: React.FC<AqiTrendChartProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-space-sm font-label-md text-label-md tabular-nums">
-          <span className="text-primary font-bold">{activePoint.aqi} AQI</span>
+          <span className="text-primary font-bold">
+            {activePoint.aqi} {indexLabel}
+          </span>
           <span className="text-outline">·</span>
           <span className="text-on-surface-variant">{activePoint.pm25} µg/m³ PM2.5</span>
           <span

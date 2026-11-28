@@ -3,9 +3,29 @@ import { BotanicalImage } from '../components/common/BotanicalImage';
 import { MaterialIcon } from '../components/common/MaterialIcon';
 import { useAira } from '../context/AiraContext';
 import { ASSETS, POPULAR_LOCATIONS } from '../data/mockData';
-import { BudgetTier, FamilyMemberProfile } from '../types/aira';
+import type { BudgetTier, TriStateHouseholdFields } from '../types/aira';
 
 type ScheduleKey = 'wakeSleep' | 'commuteHours' | 'exerciseWindow';
+type TriStateBoolField =
+  | 'hasHepaPurifier'
+  | 'hasKitchenExhaust'
+  | 'supportsCrossVentilation'
+  | 'usesSolidFuelOrIncense'
+  | 'masksAvailable'
+  | 'respiratorySensitivity'
+  | 'hasChildren'
+  | 'hasOlderAdults';
+
+const TRI_STATE_FIELDS: Array<{ key: TriStateBoolField; label: string }> = [
+  { key: 'hasHepaPurifier', label: 'HEPA Purifier' },
+  { key: 'hasKitchenExhaust', label: 'Kitchen Exhaust' },
+  { key: 'supportsCrossVentilation', label: 'Cross-Ventilation' },
+  { key: 'usesSolidFuelOrIncense', label: 'Solid Fuel / Incense' },
+  { key: 'masksAvailable', label: 'N95 Masks Available' },
+  { key: 'respiratorySensitivity', label: 'Respiratory Sensitivity' },
+  { key: 'hasChildren', label: 'Children in Home' },
+  { key: 'hasOlderAdults', label: 'Older Adults in Home' },
+];
 
 const BUDGET_OPTIONS: Array<{ tier: BudgetTier; desktopLabel: string; mobileLabel: string }> = [
   { tier: 'Free', desktopLabel: 'Free Actions Only', mobileLabel: 'Free Only' },
@@ -15,8 +35,22 @@ const BUDGET_OPTIONS: Array<{ tier: BudgetTier; desktopLabel: string; mobileLabe
 
 export const SettingsPage: React.FC = () => {
   const {
+    dataMode,
+    setDataMode,
+    apiBaseUrl,
+    envStatus,
+    liveEnv,
+    refreshLiveEnvironmental,
+    refreshRecommendations,
     household,
+    backendHousehold,
+    householdSyncStatus,
+    householdSyncError,
     updateHousehold,
+    saveHouseholdToBackend,
+    refreshHousehold,
+    addHouseholdMember,
+    removeHouseholdMember,
     station,
     indoorZones,
     pairGuestRoomNode,
@@ -25,12 +59,17 @@ export const SettingsPage: React.FC = () => {
     showToast,
   } = useAira();
 
+  const isLive = dataMode === 'live';
+
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(household.householdName);
 
   const [addingMember, setAddingMember] = useState(false);
   const [memberName, setMemberName] = useState('');
-  const [memberRole, setMemberRole] = useState('Adult');
+  const [memberRole, setMemberRole] = useState<'adult' | 'child' | 'older_adult'>('adult');
+  const [memberSensitivity, setMemberSensitivity] = useState<'standard' | 'moderate' | 'high'>(
+    'moderate'
+  );
   const [memberCondition, setMemberCondition] = useState('Pollen Sensitive');
 
   const [editingLocation, setEditingLocation] = useState(false);
@@ -43,46 +82,35 @@ export const SettingsPage: React.FC = () => {
   const [lastSyncedLabel, setLastSyncedLabel] = useState('Last synced 12 mins ago');
 
   const guestZone = indoorZones.find((z) => z.id === 'guest-bedroom');
-  const connectedCount = 2 + (guestZone?.isPaired ? 1 : 0);
+  const connectedCount = isLive ? indoorZones.length : 2 + (guestZone?.isPaired ? 1 : 0);
   const livingRoomAqi = purifierBoosted ? 18 : 32;
 
   const handleSaveRename = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = nameDraft.trim();
     if (!cleaned) return;
-    updateHousehold((prev) => ({ ...prev, householdName: cleaned }));
+    updateHousehold((prev) => ({ ...prev, householdName: cleaned }), { createIfMissing: true });
     setRenaming(false);
     showToast('Household name updated');
   };
 
-  const handleAddMember = (e: React.FormEvent) => {
+  const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = memberName.trim();
     if (!cleaned) return;
-    const newMember: FamilyMemberProfile = {
-      id: `member-${Date.now()}`,
-      name: cleaned,
-      initial: cleaned.charAt(0).toUpperCase(),
-      roleLabel: memberRole,
-      conditionLabel: memberCondition,
-      sensitivityLevel:
-        memberCondition.toLowerCase().includes('asthma')
-          ? 'High Sensitivity'
-          : 'Moderate Sensitivity',
-      tags: [memberCondition],
-      dailyGuidance: 'Personalized ventilation and routine buffers enabled.',
-      mobileGuidance: 'Routine buffers active based on local sample feed.',
-      roomMetricLabel: 'Bedroom AQI: 24',
-      iconName: memberRole.toLowerCase().includes('child') ? 'child_care' : 'person',
-      accentTone: 'secondary',
-    };
-    updateHousehold((prev) => ({
-      ...prev,
-      members: [...prev.members, newMember],
-    }));
-    setMemberName('');
-    setAddingMember(false);
-    showToast(`${cleaned} added to household profile`);
+    const ok = await addHouseholdMember({
+      display_name: cleaned,
+      role_group: memberRole,
+      sensitivity_level: memberSensitivity,
+      sensitivity_tags: memberCondition.trim() ? [memberCondition.trim()] : [],
+    });
+    if (ok) {
+      setMemberName('');
+      setAddingMember(false);
+      showToast(`${cleaned} added to household profile`);
+    } else {
+      showToast(householdSyncError || 'Unable to save member to backend');
+    }
   };
 
   const handleApplyLocation = (e: React.FormEvent) => {
@@ -90,11 +118,14 @@ export const SettingsPage: React.FC = () => {
     const cleaned = locationDraft.trim();
     if (!cleaned) return;
     const shortPart = cleaned.split(',')[1]?.trim() || cleaned.split(',')[0].trim();
-    updateHousehold((prev) => ({
-      ...prev,
-      location: cleaned,
-      cityShort: shortPart,
-    }));
+    updateHousehold(
+      (prev) => ({
+        ...prev,
+        location: cleaned,
+        cityShort: shortPart,
+      }),
+      { createIfMissing: false }
+    );
     setEditingLocation(false);
     showToast(`Location updated to ${cleaned}`);
   };
@@ -121,11 +152,45 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleBudgetChange = (tier: BudgetTier) => {
-    updateHousehold((prev) => ({ ...prev, budgetTier: tier }));
+    updateHousehold((prev) => ({ ...prev, budgetTier: tier }), { createIfMissing: true });
     showToast(`Recommendation tier set to ${tier}`);
   };
 
+  const handleTriStateChange = (field: TriStateBoolField, value: boolean | null) => {
+    updateHousehold(
+      (prev) => {
+        const nextTriState: TriStateHouseholdFields = {
+          homeType: prev.triState?.homeType ?? null,
+          occupantsCount: prev.triState?.occupantsCount ?? null,
+          hasChildren: prev.triState?.hasChildren ?? null,
+          hasOlderAdults: prev.triState?.hasOlderAdults ?? null,
+          respiratorySensitivity: prev.triState?.respiratorySensitivity ?? null,
+          hasHepaPurifier: prev.triState?.hasHepaPurifier ?? null,
+          hasKitchenExhaust: prev.triState?.hasKitchenExhaust ?? null,
+          supportsCrossVentilation: prev.triState?.supportsCrossVentilation ?? null,
+          usesSolidFuelOrIncense: prev.triState?.usesSolidFuelOrIncense ?? null,
+          masksAvailable: prev.triState?.masksAvailable ?? null,
+          commuteMode: prev.triState?.commuteMode ?? null,
+          outdoorExercisePlanned: prev.triState?.outdoorExercisePlanned ?? null,
+          outdoorWindowPreference: prev.triState?.outdoorWindowPreference ?? null,
+          excludedCategories: prev.triState?.excludedCategories ?? [],
+          practicalConstraints: prev.triState?.practicalConstraints ?? [],
+          [field]: value,
+        };
+        return {
+          ...prev,
+          triState: nextTriState,
+        };
+      },
+      { createIfMissing: true }
+    );
+  };
+
   const handlePairDevice = () => {
+    if (isLive) {
+      navigate('indoor-air-coach');
+      return;
+    }
     if (guestZone?.isPaired) {
       showToast('All 3 sample household nodes are already paired');
       return;
@@ -133,10 +198,21 @@ export const SettingsPage: React.FC = () => {
     pairGuestRoomNode();
   };
 
-  const handleSyncSources = () => {
+  const handleSyncSources = async () => {
     if (syncing) return;
     setSyncing(true);
     setLastSyncedLabel('Syncing...');
+    if (isLive) {
+      await Promise.all([
+        refreshLiveEnvironmental(),
+        refreshRecommendations(),
+        refreshHousehold(),
+      ]);
+      setSyncing(false);
+      setLastSyncedLabel('Synced just now');
+      showToast('Live environmental & household state refreshed');
+      return;
+    }
     window.setTimeout(() => {
       setSyncing(false);
       setLastSyncedLabel('Last synced just now');
@@ -145,17 +221,27 @@ export const SettingsPage: React.FC = () => {
   };
 
   const toggleNotification = (key: keyof typeof household.notifications) => {
-    updateHousehold((prev) => ({
-      ...prev,
-      notifications: {
-        ...prev.notifications,
-        [key]: !prev.notifications[key],
-      },
-    }));
+    updateHousehold(
+      (prev) => ({
+        ...prev,
+        notifications: {
+          ...prev.notifications,
+          [key]: !prev.notifications[key],
+        },
+      }),
+      { createIfMissing: true }
+    );
   };
 
-  const handleSaveAll = () => {
-    showToast('Preferences updated successfully');
+  const handleSaveAll = async () => {
+    const ok = await saveHouseholdToBackend();
+    if (ok) {
+      showToast(
+        isLive ? 'Household profile saved to backend' : 'Preferences updated successfully'
+      );
+    } else {
+      showToast(householdSyncError || 'Unable to save household profile to backend');
+    }
   };
 
   return (
@@ -185,13 +271,36 @@ export const SettingsPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleSaveAll}
+            onClick={() => void handleSaveAll()}
             className="inline-flex items-center gap-space-sm px-space-lg py-space-sm rounded-full bg-primary-container text-on-primary font-label-md text-label-md shadow-sm hover:bg-secondary transition-colors self-start md:self-auto"
           >
             <MaterialIcon name="check_circle" className="text-lg" />
-            <span>Save Changes</span>
+            <span>{isLive ? 'Save to Backend' : 'Save Changes'}</span>
           </button>
         </section>
+
+        {isLive && (householdSyncStatus === 'disabled_in_production' || householdSyncStatus === 'error') && (
+          <section className="rounded-xl bg-error-container/70 text-on-error-container p-space-md flex items-center justify-between gap-space-md">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-label-md text-label-md font-bold">
+                {householdSyncStatus === 'disabled_in_production'
+                  ? 'Household Persistence Disabled in Production'
+                  : 'Household Sync Error'}
+              </span>
+              <span className="font-body-sm text-body-sm">
+                {householdSyncError ||
+                  'Unauthenticated household persistence is disabled in production; changes remain in this browser session only.'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshHousehold()}
+              className="px-space-md py-1.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm shrink-0"
+            >
+              Retry
+            </button>
+          </section>
+        )}
 
         {/* Main Asymmetric Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
@@ -270,8 +379,8 @@ export const SettingsPage: React.FC = () => {
 
                 {addingMember && (
                   <form
-                    onSubmit={handleAddMember}
-                    className="grid grid-cols-1 sm:grid-cols-4 gap-space-sm bg-surface-container-low p-space-md rounded-xl"
+                    onSubmit={(e) => void handleAddMember(e)}
+                    className="grid grid-cols-1 sm:grid-cols-5 gap-space-sm bg-surface-container-low p-space-md rounded-xl"
                   >
                     <input
                       type="text"
@@ -282,12 +391,25 @@ export const SettingsPage: React.FC = () => {
                     />
                     <select
                       value={memberRole}
-                      onChange={(e) => setMemberRole(e.target.value)}
+                      onChange={(e) =>
+                        setMemberRole(e.target.value as 'adult' | 'child' | 'older_adult')
+                      }
                       className="bg-surface-container-lowest rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                     >
-                      <option value="Adult">Adult</option>
-                      <option value="Child">Child</option>
-                      <option value="Senior">Senior</option>
+                      <option value="adult">Adult</option>
+                      <option value="child">Child</option>
+                      <option value="older_adult">Senior</option>
+                    </select>
+                    <select
+                      value={memberSensitivity}
+                      onChange={(e) =>
+                        setMemberSensitivity(e.target.value as 'standard' | 'moderate' | 'high')
+                      }
+                      className="bg-surface-container-lowest rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+                    >
+                      <option value="standard">Standard</option>
+                      <option value="moderate">Moderate</option>
+                      <option value="high">High Sensitivity</option>
                     </select>
                     <input
                       type="text"
@@ -315,9 +437,19 @@ export const SettingsPage: React.FC = () => {
                         <span className="font-body-md text-body-md font-semibold text-on-surface truncate">
                           {member.name.split(' (')[0]}
                         </span>
-                        <span className="font-label-sm text-label-sm text-on-surface-variant shrink-0">
-                          {member.roleLabel}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            {member.roleLabel}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${member.name}`}
+                            onClick={() => void removeHouseholdMember(member.id)}
+                            className="text-outline hover:text-error"
+                          >
+                            <MaterialIcon name="close" className="text-sm" />
+                          </button>
+                        </div>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {member.tags.map((tag) => (
@@ -490,17 +622,71 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
+              {isLive && (
+                <div className="flex flex-col gap-space-sm">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="font-label-md text-label-md text-on-surface-variant">
+                      Tri-State Household &amp; Equipment Flags (Yes / No / Unknown)
+                    </span>
+                    <span className="font-label-sm text-label-sm text-outline">
+                      Preserves explicit False vs Unknown
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-sm">
+                    {TRI_STATE_FIELDS.map((item) => {
+                      const val = household.triState?.[item.key] ?? null;
+                      return (
+                        <div
+                          key={item.key}
+                          className="bg-surface-container-low rounded-xl p-space-sm flex items-center justify-between gap-2"
+                        >
+                          <span className="font-body-sm text-body-sm font-medium text-on-surface">
+                            {item.label}
+                          </span>
+                          <div className="inline-flex rounded-full bg-surface-container p-0.5">
+                            {([
+                              { label: 'Yes', target: true },
+                              { label: 'No', target: false },
+                              { label: '?', target: null },
+                            ] as const).map((opt) => (
+                              <button
+                                key={opt.label}
+                                type="button"
+                                onClick={() => handleTriStateChange(item.key, opt.target)}
+                                className={`px-2 py-0.5 rounded-full font-label-sm text-[11px] transition-colors ${
+                                  val === opt.target
+                                    ? 'bg-primary-container text-on-primary'
+                                    : 'text-on-surface-variant hover:text-primary'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-col gap-space-sm">
                 <div className="flex items-center justify-between">
                   <span className="font-label-md text-label-md text-on-surface-variant">
-                    Connected Purifiers &amp; Sensors (Sample)
+                    {isLive
+                      ? 'Logged Indoor Observations'
+                      : 'Connected Purifiers & Sensors (Sample)'}
                   </span>
                   <button
                     type="button"
                     onClick={handlePairDevice}
                     className="font-label-md text-label-md text-secondary hover:underline"
                   >
-                    {guestZone?.isPaired ? 'All Sample Nodes Paired' : '+ Pair Device'}
+                    {isLive
+                      ? 'Manage in Indoor Coach'
+                      : guestZone?.isPaired
+                      ? 'All Sample Nodes Paired'
+                      : '+ Pair Device'}
                   </button>
                 </div>
 
@@ -695,20 +881,20 @@ export const SettingsPage: React.FC = () => {
               </div>
             </section>
 
-            {/* 6. Data Sources & Information Freshness */}
+            {/* 6. Data Mode, Backend Connection & Information Freshness */}
             <section className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
               <div className="flex items-center justify-between">
                 <div className="flex flex-col gap-space-xs">
                   <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary">
-                    Telemetry
+                    Backend &amp; Telemetry
                   </span>
                   <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                    Data Sources &amp; Freshness
+                    Data Mode &amp; Sources
                   </h2>
                 </div>
                 <button
                   type="button"
-                  onClick={handleSyncSources}
+                  onClick={() => void handleSyncSources()}
                   className="inline-flex items-center gap-1 font-label-md text-label-md text-secondary hover:text-primary transition-colors"
                 >
                   <MaterialIcon name="sync" className={`text-base ${syncing ? 'animate-spin' : ''}`} />
@@ -716,21 +902,64 @@ export const SettingsPage: React.FC = () => {
                 </button>
               </div>
 
+              <div className="flex items-center justify-between p-space-sm rounded-xl bg-surface-container-low gap-2">
+                <div className="flex flex-col min-w-0">
+                  <span className="font-label-md text-label-md text-on-surface">Data Source Mode</span>
+                  <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
+                    {isLive ? apiBaseUrl : 'Built-in sample fixtures'}
+                  </span>
+                </div>
+                <div className="inline-flex p-0.5 rounded-full bg-surface-container shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDataMode('live')}
+                    className={`px-3 py-1 rounded-full font-label-sm text-label-sm ${
+                      isLive ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant'
+                    }`}
+                  >
+                    Live API
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDataMode('demo')}
+                    className={`px-3 py-1 rounded-full font-label-sm text-label-sm ${
+                      !isLive
+                        ? 'bg-secondary-container text-on-secondary-fixed-variant'
+                        : 'text-on-surface-variant'
+                    }`}
+                  >
+                    Demo
+                  </button>
+                </div>
+              </div>
+
               <div className="flex flex-col gap-space-sm">
                 <div className="flex items-center justify-between p-space-md rounded-xl bg-surface-container-low">
                   <div className="flex items-center gap-space-sm">
-                    <span className="w-2 h-2 rounded-full bg-secondary" />
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isLive && envStatus === 'error' ? 'bg-error' : 'bg-secondary'
+                      }`}
+                    />
                     <div className="flex flex-col">
                       <span className="font-body-md text-body-md font-medium text-on-surface">
-                        CPCB / OpenAQ (Sample)
+                        {isLive
+                          ? liveEnv?.groundStation.sourceAttribution || 'CPCB / OpenAQ Ground Feed'
+                          : 'CPCB / OpenAQ (Sample)'}
                       </span>
                       <span className="font-label-sm text-label-sm text-on-surface-variant">
-                        {lastSyncedLabel}
+                        {isLive
+                          ? `Ground: ${liveEnv?.groundStation.status ?? envStatus} · Forecast: ${liveEnv?.forecastContext.status ?? envStatus}`
+                          : lastSyncedLabel}
                       </span>
                     </div>
                   </div>
                   <span className="px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">
-                    Demo Verified
+                    {isLive
+                      ? liveEnv?.indianNaqi.status === 'valid'
+                        ? 'NAQI Valid'
+                        : liveEnv?.indianNaqi.status ?? envStatus
+                      : 'Demo Verified'}
                   </span>
                 </div>
 
@@ -739,18 +968,27 @@ export const SettingsPage: React.FC = () => {
                     <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
                     <div className="flex flex-col">
                       <span className="font-body-md text-body-md font-medium text-on-surface">
-                        Indoor Sensor Network
+                        {isLive ? 'Household Backend Sync' : 'Indoor Sensor Network'}
                       </span>
                       <span className="font-label-sm text-label-sm text-on-surface-variant">
-                        Sample · {connectedCount} Nodes Active
+                        {isLive
+                          ? `Status: ${householdSyncStatus} · ${indoorZones.length} logged room readings`
+                          : `Sample · ${connectedCount} Nodes Active`}
                       </span>
                     </div>
                   </div>
                   <span className="px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">
-                    Simulated
+                    {isLive ? (backendHousehold ? 'Persisted' : 'Draft') : 'Simulated'}
                   </span>
                 </div>
               </div>
+
+              {isLive && backendHousehold && (
+                <div className="p-space-sm rounded-xl bg-surface-container-low font-label-sm text-label-sm text-on-surface-variant flex flex-col gap-1">
+                  <span>{backendHousehold.ownership_notice}</span>
+                  <span>{backendHousehold.privacy_notice}</span>
+                </div>
+              )}
             </section>
 
             {/* 7. Privacy & Community-Sharing Controls */}
@@ -833,7 +1071,7 @@ export const SettingsPage: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={handleSaveAll}
+            onClick={() => void handleSaveAll()}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary-container text-on-primary shadow-sm active:scale-95 transition-all"
           >
             <MaterialIcon name="check" className="text-[16px]" />
@@ -981,7 +1219,7 @@ export const SettingsPage: React.FC = () => {
 
             {addingMember && (
               <form
-                onSubmit={handleAddMember}
+                onSubmit={(e) => void handleAddMember(e)}
                 className="rounded-xl bg-surface-container-lowest p-3 shadow-sm flex flex-col gap-2"
               >
                 <input
@@ -994,12 +1232,14 @@ export const SettingsPage: React.FC = () => {
                 <div className="flex gap-2">
                   <select
                     value={memberRole}
-                    onChange={(e) => setMemberRole(e.target.value)}
+                    onChange={(e) =>
+                      setMemberRole(e.target.value as 'adult' | 'child' | 'older_adult')
+                    }
                     className="flex-1 bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
                   >
-                    <option value="Adult">Adult</option>
-                    <option value="Child">Child</option>
-                    <option value="Senior">Senior</option>
+                    <option value="adult">Adult</option>
+                    <option value="child">Child</option>
+                    <option value="older_adult">Senior</option>
                   </select>
                   <input
                     type="text"

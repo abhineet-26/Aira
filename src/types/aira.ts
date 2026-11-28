@@ -1,3 +1,25 @@
+import type {
+  BackendAvailabilityStatus,
+  BackendCommuteMode,
+  BackendForecastModelIndex,
+  BackendFreshnessMetadata,
+  BackendGeoLocation,
+  BackendHomeType,
+  BackendImpactDerivedEstimates,
+  BackendImpactFactorProvenance,
+  BackendImpactPeriodTotalsResponse,
+  BackendImpactUserFacts,
+  BackendActionDomain,
+  BackendImpactEventType,
+  BackendQuantificationStatus,
+  BackendIndianNaqiResult,
+  BackendIndoorObservationResponse,
+  BackendOutdoorWindowPreference,
+  BackendPollutantMeasurement,
+  BackendRecommendationCategory,
+  BackendWeatherSnapshot,
+} from './backend';
+
 export type AppRoute =
   | 'today'
   | 'routine-radar'
@@ -7,6 +29,8 @@ export type AppRoute =
   | 'ask-aira'
   | 'settings-profile'
   | 'onboarding';
+
+export type DataMode = 'live' | 'demo';
 
 export type DataClassification = 'measured' | 'forecast' | 'estimate' | 'unavailable';
 
@@ -53,6 +77,49 @@ export interface AirQualityStationReading {
   classification: DataClassification;
 }
 
+export interface LiveEnvironmentalView {
+  locationLabel: string;
+  cityShort: string;
+  resolvedLocation: BackendGeoLocation | null;
+  indianNaqi: BackendIndianNaqiResult;
+  groundStation: {
+    status: BackendAvailabilityStatus;
+    classification: 'measured' | 'unavailable';
+    source: string;
+    sourceAttribution: string;
+    stationId: string | null;
+    stationName: string | null;
+    distanceKm: number | null;
+    freshness: BackendFreshnessMetadata;
+    statusReason: string | null;
+    pm25: BackendPollutantMeasurement | null;
+    pm10: BackendPollutantMeasurement | null;
+    no2: BackendPollutantMeasurement | null;
+    o3: BackendPollutantMeasurement | null;
+    so2: BackendPollutantMeasurement | null;
+    co: BackendPollutantMeasurement | null;
+    missingPollutants: string[];
+    stalePollutants: string[];
+  };
+  forecastContext: {
+    status: BackendAvailabilityStatus;
+    classification: 'forecast' | 'unavailable';
+    source: string;
+    sourceAttribution: string;
+    pm25: number | null;
+    pm10: number | null;
+    modelIndices: BackendForecastModelIndex[];
+    weather: BackendWeatherSnapshot | null;
+    freshness: BackendFreshnessMetadata;
+    statusReason: string | null;
+    note: string;
+    isIndianNaqi: false;
+  };
+  warnings: string[];
+  retrievedAt: string;
+  evaluatedAt: string;
+}
+
 export interface HourlyForecastPoint {
   time: string;
   aqi: number;
@@ -62,6 +129,8 @@ export interface HourlyForecastPoint {
   isOptimal?: boolean;
   isHighRisk?: boolean;
   classification: DataClassification;
+  indexSystem?: 'us_aqi' | 'european_aqi' | 'sample_aqi';
+  isIndianNaqi?: boolean;
 }
 
 export interface AqiTrendPoint {
@@ -72,6 +141,8 @@ export interface AqiTrendPoint {
   pm25: number;
   category: 'Good' | 'Moderate' | 'Unhealthy' | 'Poor';
   classification: DataClassification;
+  indexSystem?: 'us_aqi' | 'european_aqi' | 'sample_aqi';
+  isIndianNaqi?: boolean;
 }
 
 export interface FamilyMemberProfile {
@@ -79,6 +150,7 @@ export interface FamilyMemberProfile {
   name: string;
   initial: string;
   roleLabel: string;
+  roleGroup?: 'adult' | 'child' | 'older_adult';
   ageLabel?: string;
   conditionLabel: string;
   sensitivityLevel: 'High Sensitivity' | 'Moderate Sensitivity' | 'Standard';
@@ -139,6 +211,7 @@ export interface IndoorZoneTelemetry {
   name: string;
   aqi: number | null;
   pm25: number | null;
+  pm10?: number | null;
   humidity: number | null;
   tempC?: number | null;
   statusLabel: string;
@@ -148,6 +221,9 @@ export interface IndoorZoneTelemetry {
   isPaired: boolean;
   modeLabel?: string;
   filterEfficiency?: number;
+  observedAt?: string | null;
+  isStale?: boolean | null;
+  isPersistedBackend?: boolean;
 }
 
 export interface IndoorPriorityAction {
@@ -193,6 +269,63 @@ export interface WeeklyRhythmBar {
   actionsCount: number;
   hoursShifted: number;
   isToday?: boolean;
+  date?: string;
+  exposureProtectionCount?: number;
+  emissionsReductionCount?: number;
+  quantifiedEmissionsEventsCount?: number;
+  unquantifiedEventsCount?: number;
+  avoidedEmissionsKgCo2?: number | null;
+}
+
+export interface LiveImpactReceiptCard {
+  id: string;
+  eventType: BackendImpactEventType;
+  actionDomain: BackendActionDomain;
+  quantificationStatus: BackendQuantificationStatus;
+  title: string;
+  timestampLabel: string;
+  localDate: string;
+  badgeLabel: string;
+  badgeTone: 'quantified' | 'qualitative' | 'unquantified';
+  impactValueLabel: string;
+  contextLabel: string;
+  iconName: string;
+  avoidedEmissionsKgCo2: number | null;
+  hoursShifted: number | null;
+  factorId: string | null;
+  methodVersion: string;
+  userFacts: BackendImpactUserFacts;
+  derivedEstimates: BackendImpactDerivedEstimates;
+  unavailableFields: string[];
+  factorProvenance: BackendImpactFactorProvenance[];
+  claimGuardrails: string[];
+}
+
+export interface LiveImpactReceiptsView {
+  schemaVersion: string;
+  period: 'today' | 'week' | 'all';
+  timezone: string;
+  windowStartLocalDate: string;
+  windowEndLocalDate: string;
+  totalMatchingItems: number;
+  items: LiveImpactReceiptCard[];
+  totals: BackendImpactPeriodTotalsResponse;
+  claimGuardrails: string[];
+  ownershipNotice: string;
+  privacyNotice: string;
+}
+
+export interface LiveImpactRhythmView {
+  schemaVersion: string;
+  days: number;
+  timezone: string;
+  windowStartLocalDate: string;
+  windowEndLocalDate: string;
+  bars: WeeklyRhythmBar[];
+  totals: BackendImpactPeriodTotalsResponse;
+  claimGuardrails: string[];
+  ownershipNotice: string;
+  privacyNotice: string;
 }
 
 export interface CommunityChallenge {
@@ -234,6 +367,7 @@ export interface ChatContextCard {
   iconName: string;
   tone: 'secondary' | 'tertiary';
   actionKind: 'park-alert' | 'purifier-boost' | 'info';
+  recommendationId?: string | null;
 }
 
 export interface ChatMessage {
@@ -245,6 +379,11 @@ export interface ChatMessage {
   sourceAttribution?: string;
   cards?: ChatContextCard[];
   helpfulVoted?: boolean;
+  mode?: 'gemini_grounded' | 'deterministic_fallback' | 'demo';
+  fallbackReason?: string | null;
+  modelUsed?: string | null;
+  safetyDisclaimers?: string[];
+  authoritativeNaqi?: BackendIndianNaqiResult | null;
 }
 
 export interface SchedulePreferences {
@@ -267,7 +406,29 @@ export interface DataSourceStatus {
   isLive: boolean;
 }
 
+/**
+ * Tri-state backend household fields preserving `true` vs `false` vs `null` (unknown).
+ */
+export interface TriStateHouseholdFields {
+  homeType: BackendHomeType | null;
+  occupantsCount: number | null;
+  hasChildren: boolean | null;
+  hasOlderAdults: boolean | null;
+  respiratorySensitivity: boolean | null;
+  hasHepaPurifier: boolean | null;
+  hasKitchenExhaust: boolean | null;
+  supportsCrossVentilation: boolean | null;
+  usesSolidFuelOrIncense: boolean | null;
+  masksAvailable: boolean | null;
+  commuteMode: BackendCommuteMode | null;
+  outdoorExercisePlanned: boolean | null;
+  outdoorWindowPreference: BackendOutdoorWindowPreference | null;
+  excludedCategories: BackendRecommendationCategory[];
+  practicalConstraints: string[];
+}
+
 export interface HouseholdProfile {
+  backendId?: string | null;
   householdName: string;
   primaryUserName: string;
   location: string;
@@ -278,20 +439,23 @@ export interface HouseholdProfile {
   sensitivities: SensitivityTag[];
   routines: RoutineOptionId[];
   equipment: EquipmentOption[];
-  budgetTier: BudgetTier;
+  budgetTier: BudgetTier | null;
   schedule: SchedulePreferences;
   notifications: NotificationPreferences;
   shareAggregateCircle: boolean;
   onboardingCompleted: boolean;
   members: FamilyMemberProfile[];
+  triState?: TriStateHouseholdFields;
+  indoorObservations?: BackendIndoorObservationResponse[];
 }
 
 export interface AssistantRequest {
   query: string;
   location: string;
-  outdoorAqi: number;
-  indoorLivingAqi: number;
+  outdoorAqi?: number;
+  indoorLivingAqi?: number;
   householdSummary: string;
+  householdContext?: import('./backend').BackendHouseholdContextInput | null;
   history: Array<{ sender: 'user' | 'aira'; text: string }>;
 }
 
@@ -300,4 +464,9 @@ export interface AssistantResponse {
   secondaryText?: string;
   sourceAttribution: string;
   cards?: ChatContextCard[];
+  mode?: 'gemini_grounded' | 'deterministic_fallback' | 'demo';
+  fallbackReason?: string | null;
+  modelUsed?: string | null;
+  safetyDisclaimers?: string[];
+  authoritativeNaqi?: BackendIndianNaqiResult | null;
 }

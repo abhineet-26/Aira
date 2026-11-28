@@ -53,17 +53,33 @@ const BUDGET_OPTIONS: Array<{ tier: BudgetTier; title: string; description: stri
 ];
 
 export const OnboardingPage: React.FC = () => {
-  const { household, updateHousehold, navigate, showToast } = useAira();
+  const {
+    dataMode,
+    liveEnv,
+    household,
+    householdSyncStatus,
+    householdSyncError,
+    saveHouseholdToBackend,
+    navigate,
+    showToast,
+  } = useAira();
+
+  const isLive = dataMode === 'live';
 
   const [step, setStep] = useState<number>(1);
+  const [householdLabel, setHouseholdLabel] = useState<string>(household.householdName);
   const [location, setLocation] = useState<string>(household.location);
   const [adults, setAdults] = useState<number>(household.adultsCount);
   const [children, setChildren] = useState<number>(household.childrenCount);
   const [seniors, setSeniors] = useState<number>(household.seniorsCount);
   const [sensitivities, setSensitivities] = useState<SensitivityTag[]>(household.sensitivities);
+  const [respiratorySensitivity, setRespiratorySensitivity] = useState<boolean | null>(
+    household.triState?.respiratorySensitivity ?? null
+  );
   const [routines, setRoutines] = useState<RoutineOptionId[]>(household.routines);
   const [equipment, setEquipment] = useState<EquipmentOption[]>(household.equipment);
-  const [budgetTier, setBudgetTier] = useState<BudgetTier>(household.budgetTier);
+  const [budgetTier, setBudgetTier] = useState<BudgetTier | null>(household.budgetTier);
+  const [saving, setSaving] = useState<boolean>(false);
   const [completed, setCompleted] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -100,7 +116,7 @@ export const OnboardingPage: React.FC = () => {
     });
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     setValidationError(null);
 
     if (step === 1 && !location.trim()) {
@@ -118,11 +134,44 @@ export const OnboardingPage: React.FC = () => {
       return;
     }
 
-    // Complete setup and persist to household state
+    // Complete setup and persist to household state (preserving tri-state false vs null)
     const cleanLoc = location.trim() || 'Indiranagar, Bengaluru';
-    const cityShort = `${cleanLoc.split(',')[0].trim()}, Bengaluru`;
-    updateHousehold((prev) => ({
-      ...prev,
+    const cityShort = cleanLoc.split(',')[0].trim() || cleanLoc;
+    const prevTs = household.triState;
+
+    const hasNoneEquipment = equipment.includes('None / Natural Only');
+    const nextHasHepa = equipment.includes('HEPA Purifier')
+      ? true
+      : hasNoneEquipment
+      ? false
+      : prevTs?.hasHepaPurifier ?? null;
+    const nextHasExhaust = equipment.includes('Exhaust Fans')
+      ? true
+      : hasNoneEquipment
+      ? false
+      : prevTs?.hasKitchenExhaust ?? null;
+    const nextCrossVent = equipment.includes('Cross-Ventilation')
+      ? true
+      : hasNoneEquipment
+      ? false
+      : prevTs?.supportsCrossVentilation ?? null;
+
+    const nextHasChildren =
+      children > 0
+        ? true
+        : sensitivities.includes('Young Children')
+        ? true
+        : prevTs?.hasChildren ?? null;
+    const nextHasOlderAdults =
+      seniors > 0
+        ? true
+        : sensitivities.includes('Elderly')
+        ? true
+        : prevTs?.hasOlderAdults ?? null;
+
+    const nextProfile = {
+      ...household,
+      householdName: householdLabel.trim() || household.householdName,
       location: cleanLoc,
       cityShort,
       adultsCount: adults,
@@ -133,9 +182,47 @@ export const OnboardingPage: React.FC = () => {
       equipment,
       budgetTier,
       onboardingCompleted: true,
-    }));
+      triState: {
+        homeType: prevTs?.homeType ?? null,
+        occupantsCount: adults + children + seniors,
+        hasChildren: nextHasChildren,
+        hasOlderAdults: nextHasOlderAdults,
+        respiratorySensitivity,
+        hasHepaPurifier: nextHasHepa,
+        hasKitchenExhaust: nextHasExhaust,
+        supportsCrossVentilation: nextCrossVent,
+        usesSolidFuelOrIncense: prevTs?.usesSolidFuelOrIncense ?? null,
+        masksAvailable: prevTs?.masksAvailable ?? null,
+        commuteMode: routines.includes('metro-commute')
+          ? ('public_transit' as const)
+          : routines.includes('car-cab')
+          ? ('car_or_cab' as const)
+          : routines.includes('wfh')
+          ? ('work_from_home' as const)
+          : prevTs?.commuteMode ?? null,
+        outdoorExercisePlanned:
+          routines.includes('outdoor-exercise') || routines.includes('morning-walk')
+            ? true
+            : prevTs?.outdoorExercisePlanned ?? null,
+        outdoorWindowPreference: prevTs?.outdoorWindowPreference ?? null,
+        excludedCategories: prevTs?.excludedCategories ?? [],
+        practicalConstraints: prevTs?.practicalConstraints ?? [],
+      },
+    };
+
+    setSaving(true);
+    const saved = await saveHouseholdToBackend(nextProfile);
+    setSaving(false);
     setCompleted(true);
-    showToast('Household profile calibrated & saved');
+    if (saved) {
+      showToast(
+        isLive
+          ? 'Household profile saved to backend'
+          : 'Household profile calibrated & saved (Demo)'
+      );
+    } else {
+      showToast('Saved locally; backend household persistence is unavailable');
+    }
   };
 
   const stepTabs = [
@@ -316,8 +403,26 @@ export const OnboardingPage: React.FC = () => {
                 </span>
               </div>
               <span className="px-space-sm py-1 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">
-                Demo {previewStation.aqi} · {previewStation.aqiCategory}
+                {isLive
+                  ? liveEnv?.indianNaqi.status === 'valid' && liveEnv.indianNaqi.aqi !== null
+                    ? `NAQI ${liveEnv.indianNaqi.aqi} · ${liveEnv.indianNaqi.category}`
+                    : liveEnv?.forecastContext.pm25 != null
+                    ? `Forecast ~${Math.round(liveEnv.forecastContext.pm25)} µg/m³ (Not NAQI)`
+                    : 'Live API Mode'
+                  : `Demo ${previewStation.aqi} · ${previewStation.aqiCategory}`}
               </span>
+            </div>
+            <div className="flex flex-col gap-space-xs">
+              <label className="font-label-sm text-label-sm text-on-surface-variant">
+                Household Name
+              </label>
+              <input
+                type="text"
+                value={householdLabel}
+                onChange={(e) => setHouseholdLabel(e.target.value)}
+                placeholder="e.g. My Household"
+                className="w-full px-3 py-2 rounded-xl bg-surface-container-low text-on-surface font-body-sm text-body-sm focus:outline-none"
+              />
             </div>
             <BotanicalImage
               src={ASSETS.neighbourhoodMap}
@@ -401,6 +506,29 @@ export const OnboardingPage: React.FC = () => {
               <p className="font-body-sm text-body-sm text-on-surface-variant">
                 Select any respiratory or environmental sensitivities in your household.
               </p>
+              <div className="flex items-center gap-space-xs pt-1 flex-wrap">
+                <span className="font-label-sm text-label-sm text-on-surface-variant">
+                  Respiratory sensitivity:
+                </span>
+                {([
+                  { label: 'Yes', val: true },
+                  { label: 'No', val: false },
+                  { label: 'Unknown', val: null },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => setRespiratorySensitivity(opt.val)}
+                    className={`px-3 py-1 rounded-full font-label-sm text-label-sm transition-colors ${
+                      respiratorySensitivity === opt.val
+                        ? 'bg-primary-container text-on-primary'
+                        : 'bg-surface-container text-on-surface-variant'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex flex-wrap gap-space-sm">
               {SENSITIVITY_OPTIONS.map((item) => {
@@ -591,8 +719,14 @@ export const OnboardingPage: React.FC = () => {
               </h3>
               <p className="font-body-md text-body-md opacity-90">
                 Calibrated for <span className="font-semibold">{location}</span> ({adults + children + seniors}{' '}
-                members) with <span className="font-semibold">{budgetTier}</span> recommendations.
+                members) with <span className="font-semibold">{budgetTier ?? 'Flexible / Default'}</span> recommendations.
               </p>
+              {isLive && (householdSyncStatus === 'disabled_in_production' || householdSyncStatus === 'error') && (
+                <p className="font-body-sm text-body-sm bg-surface-container-lowest/15 rounded-lg px-3 py-1.5">
+                  {householdSyncError ||
+                    'Server household persistence is unavailable in this environment; active context is held in this browser session.'}
+                </p>
+              )}
             </div>
           </div>
           <button
@@ -621,10 +755,17 @@ export const OnboardingPage: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={handleNext}
-          className="px-space-lg py-3 rounded-full bg-primary-container text-on-primary font-label-md text-label-md hover:bg-secondary transition-colors flex items-center gap-space-xs shadow-sm"
+          disabled={saving}
+          onClick={() => void handleNext()}
+          className="px-space-lg py-3 rounded-full bg-primary-container text-on-primary font-label-md text-label-md hover:bg-secondary transition-colors flex items-center gap-space-xs shadow-sm disabled:opacity-60"
         >
-          <span>{step === 4 ? 'Complete Household Setup' : 'Continue'}</span>
+          <span>
+            {saving
+              ? 'Saving...'
+              : step === 4
+              ? 'Complete Household Setup'
+              : 'Continue'}
+          </span>
           <MaterialIcon name="arrow_forward" className="text-lg" />
         </button>
       </div>

@@ -16,18 +16,37 @@ import {
   build24HourAqiTrend,
 } from '../data/mockData';
 import {
+  adaptAskAiraRequest,
+  adaptAskAiraResponse,
+  adaptEnvironmentalData,
+  adaptImpactReceipt,
+  adaptImpactReceiptsResponse,
+  adaptImpactRhythmResponse,
+  adaptRecommendations,
+  buildImpactEventCreateRequest,
+  ImpactEventFormDraft,
+  LiveRecommendationsView,
+} from './adapters';
+import { defaultApiClient, LocationTargetQuery } from './apiClient';
+import type { BackendReceiptPeriod, BackendRecommendationRequest } from '../types/backend';
+import {
   AirQualityStationReading,
   AqiTrendPoint,
   AssistantRequest,
   AssistantResponse,
   ChatMessage,
   CommunityChallenge,
+  DataMode,
   DataSourceStatus,
   HouseholdProfile,
   HourlyForecastPoint,
   ImpactReceiptItem,
   IndoorPriorityAction,
   IndoorZoneTelemetry,
+  LiveEnvironmentalView,
+  LiveImpactReceiptCard,
+  LiveImpactReceiptsView,
+  LiveImpactRhythmView,
   NeighbourhoodActivity,
   PriorityRecommendation,
   RoutineSlot,
@@ -44,6 +63,7 @@ const STORAGE_KEYS = {
   challenges: 'aira_challenges_v1',
   activities: 'aira_activities_v1',
   chatHistory: 'aira_chat_history_v1',
+  liveChatHistory: 'aira_chat_history_live_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -66,9 +86,22 @@ function writeStorage<T>(key: string, value: T): void {
 
 /**
  * Air Quality & Weather Forecast Service
- * Ready for FastAPI backend replacement: GET /api/v1/air-quality?location=...
+ * Live mode calls GET /api/v1/environmental/snapshot + GET /api/v1/air-quality/interpretation
+ * with zero silent fallback to mock values.
  */
 export const airQualityService = {
+  async getLiveEnvironmental(target: LocationTargetQuery): Promise<{
+    view: LiveEnvironmentalView;
+    hourlyForecast: HourlyForecastPoint[];
+    trendSeries: AqiTrendPoint[];
+  }> {
+    const [snapshot, interpretation] = await Promise.all([
+      defaultApiClient.getEnvironmentalSnapshot(target),
+      defaultApiClient.getAirQualityInterpretation(target),
+    ]);
+    return adaptEnvironmentalData(snapshot, interpretation);
+  },
+
   async getStationReading(location: string): Promise<AirQualityStationReading> {
     const exact = LOCATION_STATION_MAP[location];
     if (exact) return exact;
@@ -94,9 +127,16 @@ export const airQualityService = {
 
 /**
  * Routine & Daily Recommendations Service
- * Ready for FastAPI backend replacement: GET /api/v1/routines/today
+ * Live mode calls POST /api/v1/recommendations with zero silent fallback.
  */
 export const routineService = {
+  async getLiveRecommendations(
+    payload: BackendRecommendationRequest
+  ): Promise<LiveRecommendationsView> {
+    const response = await defaultApiClient.postRecommendations(payload);
+    return adaptRecommendations(response);
+  },
+
   async getPriorities(): Promise<PriorityRecommendation[]> {
     return INITIAL_PRIORITIES;
   },
@@ -188,9 +228,50 @@ export const indoorCoachService = {
 
 /**
  * Impact Calculations Service
- * Ready for FastAPI backend replacement: GET /api/v1/impact/receipts
+ * Live mode calls /api/v1/impact/{events,receipts,rhythm} with zero silent fallback.
+ * Demo mode returns explicit illustrative sample fixtures.
  */
 export const impactService = {
+  async getLiveReceipts(params: {
+    period: BackendReceiptPeriod;
+    tz: string;
+    householdId?: string | null;
+    limit?: number;
+    offset?: number;
+  }): Promise<LiveImpactReceiptsView> {
+    const response = await defaultApiClient.getImpactReceipts({
+      period: params.period,
+      tz: params.tz,
+      household_id: params.householdId ?? undefined,
+      limit: params.limit ?? 50,
+      offset: params.offset ?? 0,
+    });
+    return adaptImpactReceiptsResponse(response);
+  },
+
+  async getLiveRhythm(params: {
+    days?: number;
+    tz: string;
+    householdId?: string | null;
+  }): Promise<LiveImpactRhythmView> {
+    const response = await defaultApiClient.getImpactRhythm({
+      days: params.days ?? 7,
+      tz: params.tz,
+      household_id: params.householdId ?? undefined,
+    });
+    return adaptImpactRhythmResponse(response);
+  },
+
+  async createLiveImpactEvent(draft: ImpactEventFormDraft): Promise<LiveImpactReceiptCard> {
+    const payload = buildImpactEventCreateRequest(draft);
+    const created = await defaultApiClient.createImpactEvent(payload);
+    return adaptImpactReceipt(created);
+  },
+
+  async deleteLiveImpactEvent(eventId: string): Promise<void> {
+    await defaultApiClient.deleteImpactEvent(eventId);
+  },
+
   async getReceipts(): Promise<ImpactReceiptItem[]> {
     return INITIAL_IMPACT_RECEIPTS;
   },
@@ -241,23 +322,44 @@ export const householdService = {
 
 /**
  * AI Assistant Conversation Service
- * Clean abstraction ready to call FastAPI backend (/api/v1/assistant/ask -> Gemini).
+ * Live mode calls FastAPI POST /api/v1/assistant/ask with zero silent fallback.
  * Contains zero API keys or privileged credentials in frontend code.
  */
 export const assistantService = {
-  getInitialMessages(): ChatMessage[] {
+  getInitialMessages(mode: DataMode = 'demo'): ChatMessage[] {
+    if (mode === 'live') {
+      return readStorage<ChatMessage[]>(STORAGE_KEYS.liveChatHistory, []);
+    }
     return readStorage<ChatMessage[]>(STORAGE_KEYS.chatHistory, INITIAL_CHAT_HISTORY);
   },
 
-  saveMessages(messages: ChatMessage[]): void {
-    writeStorage(STORAGE_KEYS.chatHistory, messages);
+  saveMessages(messages: ChatMessage[], mode: DataMode = 'demo'): void {
+    const key = mode === 'live' ? STORAGE_KEYS.liveChatHistory : STORAGE_KEYS.chatHistory;
+    writeStorage(key, messages);
   },
 
-  async askAira(request: AssistantRequest): Promise<AssistantResponse> {
-    // Simulate realistic network latency for loading state fidelity
+  async askAira(
+    request: AssistantRequest,
+    mode: DataMode = 'demo'
+  ): Promise<AssistantResponse> {
+    if (mode === 'live') {
+      const payload = adaptAskAiraRequest({
+        query: request.query,
+        location: request.location,
+        householdSummary: request.householdSummary,
+        householdContext: request.householdContext ?? null,
+        history: request.history,
+      });
+      const response = await defaultApiClient.askAssistant(payload);
+      return adaptAskAiraResponse(response);
+    }
+
+    // Demo mode simulation
     await new Promise((resolve) => setTimeout(resolve, 650));
 
     const normalized = request.query.trim().toLowerCase();
+    const demoOutdoorAqi = request.outdoorAqi ?? 168;
+    const demoIndoorAqi = request.indoorLivingAqi ?? 32;
 
     if (normalized.includes('error') && normalized.includes('test')) {
       throw new Error('Unable to reach environmental guidance service. Please try again.');
@@ -272,7 +374,8 @@ export const assistantService = {
         text: `Right now until 5:45 PM is your clearest window in ${request.location}. Afternoon solar dispersion reduces near-surface particulate build-up compared to the morning peak.`,
         secondaryText:
           'Keep windows closed again after 6:00 PM as evening traffic and cooling air trap emissions closer to street level.',
-        sourceAttribution: `Based on ${request.location} sample station (${request.outdoorAqi} AQI) · Updated just now`,
+        sourceAttribution: `Based on ${request.location} sample station (${demoOutdoorAqi} AQI) · Demo Mode`,
+        mode: 'demo',
         cards: [
           {
             id: `card-${Date.now()}`,
@@ -299,10 +402,11 @@ export const assistantService = {
       normalized.includes('cook')
     ) {
       return {
-        text: `Your living room is currently reading ${request.indoorLivingAqi} AQI. During cooking or high-heat frying, run your kitchen exhaust fan 5 minutes early and boost the Living Room Purifier to Medium-High for 20–30 minutes.`,
+        text: `Your living room is currently reading ${demoIndoorAqi} AQI (sample telemetry). During cooking or high-heat frying, run your kitchen exhaust fan 5 minutes early and boost the Living Room Purifier to Medium-High for 20–30 minutes.`,
         secondaryText:
           'Avoid dry sweeping or aerosol sprays indoors, and use damp microfiber cloths so settled dust does not resuspend.',
-        sourceAttribution: `Based on Indoor Sensor Sample (${request.indoorLivingAqi} AQI) · Updated just now`,
+        sourceAttribution: `Based on Indoor Sensor Sample (${demoIndoorAqi} AQI) · Demo Mode`,
+        mode: 'demo',
         cards: [
           {
             id: `card-${Date.now()}`,
@@ -327,7 +431,8 @@ export const assistantService = {
         text: 'Taking Namma Metro with a short shaded walk avoids heavy arterial traffic idling and lowers estimated trip emissions compared to a solo car ride.',
         secondaryText:
           'If travelling by car during peak traffic, switch cabin ventilation to Recirculate and depart 20 minutes earlier where possible.',
-        sourceAttribution: `Based on ${request.location} corridor estimates · Updated just now`,
+        sourceAttribution: `Based on ${request.location} corridor estimates · Demo Mode`,
+        mode: 'demo',
         cards: [
           {
             id: `card-${Date.now()}`,
@@ -357,13 +462,15 @@ export const assistantService = {
         text: `For ${request.householdSummary}: 1) Shift outdoor play or errands to the 2:00 PM – 5:45 PM dispersion window. 2) Seal balcony doors by 6:00 PM and keep bedroom purifiers on Quiet Night mode. 3) Use damp mopping instead of dry sweeping.`,
         secondaryText:
           'Individual habits protect your indoor breathing zone, though they do not directly alter outdoor neighbourhood AQI.',
-        sourceAttribution: `Based on Household Profile & Sample Telemetry · Updated just now`,
+        sourceAttribution: `Based on Sample Household Profile & Telemetry · Demo Mode`,
+        mode: 'demo',
       };
     }
 
     return {
-      text: `I checked your Living Room baseline (${request.indoorLivingAqi} AQI) alongside ${request.location} sample outdoor readings (${request.outdoorAqi} AQI). Your indoor air is well buffered right now—keep windows closed during morning and evening peaks, and use the 2:00 PM – 5:00 PM window for fresh cross-ventilation.`,
-      sourceAttribution: `Based on ${request.location} Sample Station · Updated just now`,
+      text: `I checked your Living Room baseline (${demoIndoorAqi} AQI sample) alongside ${request.location} sample outdoor readings (${demoOutdoorAqi} AQI). Your indoor air is well buffered right now—keep windows closed during morning and evening peaks, and use the 2:00 PM – 5:00 PM window for fresh cross-ventilation.`,
+      sourceAttribution: `Based on ${request.location} Sample Station · Demo Mode`,
+      mode: 'demo',
     };
   },
 };

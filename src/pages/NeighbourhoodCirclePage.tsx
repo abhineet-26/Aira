@@ -6,7 +6,14 @@ import { ASSETS } from '../data/mockData';
 import { CommunityChallenge } from '../types/aira';
 
 export const NeighbourhoodCirclePage: React.FC = () => {
-  const { challenges, toggleChallengeJoin, activities, toggleActivityPledge } = useAira();
+  const {
+    dataMode,
+    household,
+    challenges,
+    toggleChallengeJoin,
+    activities,
+    toggleActivityPledge,
+  } = useAira();
 
   const joinedCount = challenges.filter((c) => c.joined).length;
   const activeHomes = 141 + joinedCount;
@@ -38,7 +45,14 @@ export const NeighbourhoodCirclePage: React.FC = () => {
             <div className="flex flex-col gap-space-md max-w-2xl">
               <div className="inline-flex items-center gap-space-xs self-start px-space-md py-1.5 rounded-full bg-surface-container-lowest/15 backdrop-blur-md text-primary-fixed font-label-sm text-label-sm">
                 <MaterialIcon name="verified_user" className="text-base" filled />
-                <span>Aggregate data only · Household details private</span>
+                <span>
+                  Sample / Demo Simulation ·{' '}
+                  {dataMode === 'live'
+                    ? household.shareAggregateCircle
+                      ? 'Aggregate Opt-In Saved on Profile'
+                      : 'Aggregate Sharing Opted Out'
+                    : 'Aggregate data only'}
+                </span>
               </div>
               <div className="flex flex-col gap-space-xs">
                 <span className="font-label-md text-label-md text-secondary-fixed uppercase tracking-wider">

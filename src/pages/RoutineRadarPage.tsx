@@ -19,13 +19,33 @@ const TRAJECTORY_POINTS = [
 ];
 
 export const RoutineRadarPage: React.FC = () => {
-  const { station, routineApplied, toggleRoutineApplied, askAiraWithPrompt } = useAira();
+  const {
+    dataMode,
+    setDataMode,
+    envStatus,
+    envError,
+    liveEnv,
+    refreshLiveEnvironmental,
+    recStatus,
+    recError,
+    liveRecommendations,
+    refreshRecommendations,
+    household,
+    station,
+    hourlyForecast,
+    routineApplied,
+    toggleRoutineApplied,
+    askAiraWithPrompt,
+  } = useAira();
 
   const [compareHighlight, setCompareHighlight] = useState(false);
   const [selectedPointIdx, setSelectedPointIdx] = useState<number>(3);
   const [mobileTab, setMobileTab] = useState<'suggested' | 'original'>('suggested');
   const [mobileExplainerOpen, setMobileExplainerOpen] = useState(false);
 
+  const isLive = dataMode === 'live';
+  const naqiValid = isLive && liveEnv?.indianNaqi.status === 'valid' && liveEnv.indianNaqi.aqi !== null;
+  const optimalPoint = hourlyForecast.find((pt) => pt.isOptimal) ?? null;
   const selectedPoint = TRAJECTORY_POINTS[selectedPointIdx];
   const mobileSlots =
     mobileTab === 'suggested' ? ROUTINE_SUGGESTED_SLOTS : ROUTINE_ORIGINAL_SLOTS;
@@ -86,131 +106,365 @@ export const RoutineRadarPage: React.FC = () => {
 
           {/* Trajectory Card */}
           <div className="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md relative overflow-hidden">
-            <div className="flex flex-wrap items-start justify-between gap-space-md">
-              <div className="flex flex-col gap-space-xs">
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                  Outdoor Air Quality · Sample &amp; Forecast
+            {isLive && envStatus === 'error' && envError ? (
+              <div className="flex flex-col gap-space-sm p-space-md rounded-xl bg-error-container/70 text-on-error-container">
+                <span className="font-headline-sm text-headline-sm">
+                  Live Environmental Feed Unavailable
                 </span>
-                <div className="flex items-baseline gap-space-md">
-                  <span className="font-stat-display text-stat-display text-primary tabular-nums">
-                    {station.aqi}
-                  </span>
-                  <span className="font-label-md text-label-md text-on-surface-variant">AQI</span>
-                  <span className="inline-flex items-center gap-1.5 px-space-sm py-1 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">
-                    <span className="w-1.5 h-1.5 rounded-full bg-error animate-pulse" />
-                    {station.aqiCategory} · Morning Peak
-                  </span>
+                <p className="font-body-sm text-body-sm">{envError.message}</p>
+                <div className="flex items-center gap-space-sm pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void refreshLiveEnvironmental()}
+                    className="px-space-md py-1.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm"
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDataMode('demo')}
+                    className="px-space-md py-1.5 rounded-full bg-surface-container-lowest text-primary font-label-sm text-label-sm"
+                  >
+                    Switch to Demo Mode
+                  </button>
                 </div>
               </div>
-              <div className="bg-tertiary-fixed rounded-xl px-space-md py-space-sm flex flex-col gap-0.5">
-                <span className="font-label-sm text-label-sm text-on-tertiary-fixed-variant uppercase tracking-wider">
-                  Cleanest Window
-                </span>
-                <div className="flex items-baseline gap-space-xs">
-                  <span className="font-headline-sm text-headline-sm text-on-tertiary-fixed">
-                    14:00–16:00
-                  </span>
-                  <span className="font-label-md text-label-md text-on-tertiary-fixed-variant">
-                    · 110 AQI
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="w-full pt-space-sm">
-              <div className="flex items-center justify-between mb-space-xs">
-                <span className="font-label-sm text-label-sm text-on-surface-variant">
-                  Hourly AQI Trajectory (06:00 – 22:00) · Click points to inspect
-                </span>
-                <span className="font-label-sm text-label-sm text-secondary font-medium">
-                  {selectedPoint.label} · {selectedPoint.aqi} AQI ({selectedPoint.status})
-                </span>
-              </div>
-              <div className="w-full h-32 relative">
-                <svg
-                  className="w-full h-full overflow-visible"
-                  preserveAspectRatio="none"
-                  viewBox="0 0 600 120"
-                >
-                  <defs>
-                    <linearGradient id="aqiFillDesktop" x1="0" x2="0" y1="0" y2="1">
-                      <stop offset="0%" stopColor="#163d32" stopOpacity="0.16" />
-                      <stop offset="100%" stopColor="#163d32" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
-                  <rect fill="#b7efd4" fillOpacity="0.45" height="92" rx="8" width="95" x="280" y="8" />
-                  <line
-                    stroke="#dcdad1"
-                    strokeDasharray="4 4"
-                    strokeWidth="1"
-                    x1="0"
-                    x2="600"
-                    y1="35"
-                    y2="35"
-                  />
-                  <line
-                    stroke="#dcdad1"
-                    strokeDasharray="4 4"
-                    strokeWidth="1"
-                    x1="0"
-                    x2="600"
-                    y1="70"
-                    y2="70"
-                  />
-                  <path
-                    d="M 0 38 C 45 22, 75 18, 120 26 C 165 34, 210 62, 260 74 C 300 82, 340 84, 375 76 C 420 66, 470 42, 520 34 C 555 28, 580 32, 600 40 L 600 100 L 0 100 Z"
-                    fill="url(#aqiFillDesktop)"
-                  />
-                  <path
-                    d="M 0 38 C 45 22, 75 18, 120 26 C 165 34, 210 62, 260 74 C 300 82, 340 84, 375 76 C 420 66, 470 42, 520 34 C 555 28, 580 32, 600 40"
-                    fill="none"
-                    stroke="#163d32"
-                    strokeLinecap="round"
-                    strokeWidth="2.5"
-                  />
-                  {TRAJECTORY_POINTS.map((pt, idx) => (
-                    <g
-                      key={pt.label}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedPointIdx(idx)}
-                    >
-                      {idx === selectedPointIdx && (
-                        <circle
-                          cx={pt.x}
-                          cy={pt.y}
-                          r="10"
-                          fill={idx === 3 ? '#346853' : '#ba1a1a'}
-                          fillOpacity="0.2"
-                        />
+            ) : isLive ? (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-space-md">
+                  <div className="flex flex-col gap-space-xs">
+                    <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                      Outdoor Air Quality · Live Ground &amp; Forecast
+                    </span>
+                    <div className="flex items-baseline gap-space-md flex-wrap">
+                      <span className="font-stat-display text-stat-display text-primary tabular-nums">
+                        {naqiValid ? liveEnv?.indianNaqi.aqi : '--'}
+                      </span>
+                      <span className="font-label-md text-label-md text-on-surface-variant">
+                        Indian NAQI
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-space-sm py-1 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">
+                        {naqiValid
+                          ? liveEnv?.indianNaqi.category
+                          : liveEnv?.indianNaqi.status === 'insufficient_data'
+                          ? 'Insufficient 16h Data'
+                          : 'Unavailable'}
+                      </span>
+                    </div>
+                    {!naqiValid && liveEnv?.indianNaqi.reason && (
+                      <p className="font-body-sm text-body-sm text-on-surface-variant max-w-md">
+                        {liveEnv.indianNaqi.reason}
+                      </p>
+                    )}
+                  </div>
+                  <div className="bg-tertiary-fixed rounded-xl px-space-md py-space-sm flex flex-col gap-0.5">
+                    <span className="font-label-sm text-label-sm text-on-tertiary-fixed-variant uppercase tracking-wider">
+                      Forecast Window (Not NAQI)
+                    </span>
+                    <div className="flex items-baseline gap-space-xs">
+                      <span className="font-headline-sm text-headline-sm text-on-tertiary-fixed">
+                        {optimalPoint ? optimalPoint.time : 'Unavailable'}
+                      </span>
+                      {optimalPoint && (
+                        <span className="font-label-md text-label-md text-on-tertiary-fixed-variant">
+                          · {optimalPoint.pm25} µg/m³ PM2.5
+                        </span>
                       )}
-                      <circle
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={idx === selectedPointIdx ? '5.5' : '4'}
-                        fill={idx === 3 ? '#346853' : idx <= 1 ? '#ba1a1a' : '#163d32'}
+                    </div>
+                  </div>
+                </div>
+
+                {hourlyForecast.length > 0 ? (
+                  <div className="flex flex-col gap-space-xs pt-space-sm">
+                    <span className="font-label-sm text-label-sm text-on-surface-variant">
+                      Open-Meteo Forecast Horizon (PM2.5 µg/m³ · Not Indian CPCB NAQI)
+                    </span>
+                    <div className="grid grid-cols-6 gap-space-xs">
+                      {hourlyForecast.map((pt) => (
+                        <div
+                          key={pt.time}
+                          className={`p-space-sm rounded-xl flex flex-col items-center gap-1 ${
+                            pt.isOptimal
+                              ? 'bg-secondary-container text-on-secondary-fixed-variant'
+                              : 'bg-surface-container-low text-on-surface'
+                          }`}
+                        >
+                          <span className="font-label-sm text-label-sm">{pt.time}</span>
+                          <span className="font-headline-sm text-headline-sm tabular-nums">
+                            {pt.pm25}
+                          </span>
+                          <span className="font-label-sm text-[10px] opacity-80">µg/m³</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-space-sm rounded-xl bg-surface-container-low font-body-sm text-body-sm text-on-surface-variant">
+                    {envStatus === 'loading'
+                      ? 'Loading Open-Meteo hourly trajectory...'
+                      : 'Hourly forecast trajectory unavailable.'}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-space-md">
+                  <div className="flex flex-col gap-space-xs">
+                    <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                      Outdoor Air Quality · Sample &amp; Forecast
+                    </span>
+                    <div className="flex items-baseline gap-space-md">
+                      <span className="font-stat-display text-stat-display text-primary tabular-nums">
+                        {station.aqi}
+                      </span>
+                      <span className="font-label-md text-label-md text-on-surface-variant">AQI</span>
+                      <span className="inline-flex items-center gap-1.5 px-space-sm py-1 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">
+                        <span className="w-1.5 h-1.5 rounded-full bg-error animate-pulse" />
+                        {station.aqiCategory} · Morning Peak
+                      </span>
+                    </div>
+                  </div>
+                  <div className="bg-tertiary-fixed rounded-xl px-space-md py-space-sm flex flex-col gap-0.5">
+                    <span className="font-label-sm text-label-sm text-on-tertiary-fixed-variant uppercase tracking-wider">
+                      Cleanest Window
+                    </span>
+                    <div className="flex items-baseline gap-space-xs">
+                      <span className="font-headline-sm text-headline-sm text-on-tertiary-fixed">
+                        14:00–16:00
+                      </span>
+                      <span className="font-label-md text-label-md text-on-tertiary-fixed-variant">
+                        · 110 AQI
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="w-full pt-space-sm">
+                  <div className="flex items-center justify-between mb-space-xs">
+                    <span className="font-label-sm text-label-sm text-on-surface-variant">
+                      Hourly AQI Trajectory (06:00 – 22:00) · Click points to inspect
+                    </span>
+                    <span className="font-label-sm text-label-sm text-secondary font-medium">
+                      {selectedPoint.label} · {selectedPoint.aqi} AQI ({selectedPoint.status})
+                    </span>
+                  </div>
+                  <div className="w-full h-32 relative">
+                    <svg
+                      className="w-full h-full overflow-visible"
+                      preserveAspectRatio="none"
+                      viewBox="0 0 600 120"
+                    >
+                      <defs>
+                        <linearGradient id="aqiFillDesktop" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stopColor="#163d32" stopOpacity="0.16" />
+                          <stop offset="100%" stopColor="#163d32" stopOpacity="0.0" />
+                        </linearGradient>
+                      </defs>
+                      <rect fill="#b7efd4" fillOpacity="0.45" height="92" rx="8" width="95" x="280" y="8" />
+                      <line
+                        stroke="#dcdad1"
+                        strokeDasharray="4 4"
+                        strokeWidth="1"
+                        x1="0"
+                        x2="600"
+                        y1="35"
+                        y2="35"
                       />
-                    </g>
-                  ))}
-                </svg>
-              </div>
-              <div className="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant pt-space-xs">
-                <span>06:00</span>
-                <span className="text-error font-semibold">08:00 (168)</span>
-                <span>12:00</span>
-                <span className="text-secondary font-semibold">15:00 (110)</span>
-                <span>18:00</span>
-                <span>22:00</span>
-              </div>
-            </div>
+                      <line
+                        stroke="#dcdad1"
+                        strokeDasharray="4 4"
+                        strokeWidth="1"
+                        x1="0"
+                        x2="600"
+                        y1="70"
+                        y2="70"
+                      />
+                      <path
+                        d="M 0 38 C 45 22, 75 18, 120 26 C 165 34, 210 62, 260 74 C 300 82, 340 84, 375 76 C 420 66, 470 42, 520 34 C 555 28, 580 32, 600 40 L 600 100 L 0 100 Z"
+                        fill="url(#aqiFillDesktop)"
+                      />
+                      <path
+                        d="M 0 38 C 45 22, 75 18, 120 26 C 165 34, 210 62, 260 74 C 300 82, 340 84, 375 76 C 420 66, 470 42, 520 34 C 555 28, 580 32, 600 40"
+                        fill="none"
+                        stroke="#163d32"
+                        strokeLinecap="round"
+                        strokeWidth="2.5"
+                      />
+                      {TRAJECTORY_POINTS.map((pt, idx) => (
+                        <g
+                          key={pt.label}
+                          className="cursor-pointer"
+                          onClick={() => setSelectedPointIdx(idx)}
+                        >
+                          {idx === selectedPointIdx && (
+                            <circle
+                              cx={pt.x}
+                              cy={pt.y}
+                              r="10"
+                              fill={idx === 3 ? '#346853' : '#ba1a1a'}
+                              fillOpacity="0.2"
+                            />
+                          )}
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={idx === selectedPointIdx ? '5.5' : '4'}
+                            fill={idx === 3 ? '#346853' : idx <= 1 ? '#ba1a1a' : '#163d32'}
+                          />
+                        </g>
+                      ))}
+                    </svg>
+                  </div>
+                  <div className="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant pt-space-xs">
+                    <span>06:00</span>
+                    <span className="text-error font-semibold">08:00 (168)</span>
+                    <span>12:00</span>
+                    <span className="text-secondary font-semibold">15:00 (110)</span>
+                    <span>18:00</span>
+                    <span>22:00</span>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </section>
+
+        {/* Live Goal-Separated Deterministic Recommendations */}
+        {isLive && (
+          <section className="flex flex-col gap-space-md pb-space-xl">
+            <div className="flex items-center justify-between flex-wrap gap-space-sm">
+              <div className="flex flex-col gap-space-xs">
+                <span className="font-label-sm text-label-sm text-secondary uppercase tracking-widest">
+                  Live Decision Engine ({liveRecommendations?.ruleCatalogueVersion ?? 'Phase 4'})
+                </span>
+                <h2 className="font-headline-md text-headline-md text-primary">
+                  Exposure Protection vs. Emissions Reduction
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshRecommendations()}
+                className="px-space-md py-1.5 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high font-label-sm text-label-sm"
+              >
+                Re-evaluate for {household.location}
+              </button>
+            </div>
+
+            {recStatus === 'error' ? (
+              <div className="rounded-xl bg-error-container/70 text-on-error-container p-space-md flex items-center justify-between">
+                <span className="font-body-sm text-body-sm">
+                  {recError || 'Unable to fetch recommendations.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void refreshRecommendations()}
+                  className="px-space-md py-1.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-space-lg">
+                {/* Exposure Protection Column */}
+                <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+                  <div className="flex items-center justify-between">
+                    <span className="font-headline-sm text-headline-sm text-primary">
+                      Exposure Protection
+                    </span>
+                    <span className="px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">
+                      {liveRecommendations?.exposureProtection.length ?? 0} rules
+                    </span>
+                  </div>
+                  {(liveRecommendations?.exposureProtection ?? []).length === 0 ? (
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      {liveRecommendations?.emptyReason || 'No exposure-protection rules active.'}
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-space-sm">
+                      {liveRecommendations?.exposureProtection.map((rec) => (
+                        <div
+                          key={rec.id}
+                          className="p-space-md rounded-xl bg-surface-container-low flex flex-col gap-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-label-sm text-label-sm uppercase text-secondary font-bold">
+                              {rec.priority} · {rec.confidence} confidence
+                            </span>
+                            <span className="font-label-sm text-[11px] text-outline">{rec.id}</span>
+                          </div>
+                          <h3 className="font-headline-sm text-headline-sm text-primary">
+                            {rec.title}
+                          </h3>
+                          <p className="font-body-sm text-body-sm text-on-surface-variant">
+                            {rec.description}
+                          </p>
+                          {rec.limitations[0] && (
+                            <span className="font-label-sm text-label-sm text-outline">
+                              Note: {rec.limitations[0]}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Emissions Reduction Column */}
+                <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+                  <div className="flex items-center justify-between">
+                    <span className="font-headline-sm text-headline-sm text-primary">
+                      Emissions Reduction
+                    </span>
+                    <span className="px-space-sm py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-sm text-label-sm">
+                      {liveRecommendations?.emissionsReduction.length ?? 0} rules
+                    </span>
+                  </div>
+                  {(liveRecommendations?.emissionsReduction ?? []).length === 0 ? (
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      No emissions-reduction rules active for current household commute/fuel inputs.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-space-sm">
+                      {liveRecommendations?.emissionsReduction.map((rec) => (
+                        <div
+                          key={rec.id}
+                          className="p-space-md rounded-xl bg-surface-container-low flex flex-col gap-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-label-sm text-label-sm uppercase text-on-tertiary-fixed-variant font-bold">
+                              {rec.priority} · {rec.confidence} confidence
+                            </span>
+                            <span className="font-label-sm text-[11px] text-outline">{rec.id}</span>
+                          </div>
+                          <h3 className="font-headline-sm text-headline-sm text-primary">
+                            {rec.title}
+                          </h3>
+                          <p className="font-body-sm text-body-sm text-on-surface-variant">
+                            {rec.description}
+                          </p>
+                          {rec.limitations[0] && (
+                            <span className="font-label-sm text-label-sm text-outline">
+                              Note: {rec.limitations[0]}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Side-by-Side Comparison */}
         <section className="flex flex-col gap-space-md pb-space-xl">
           <div className="flex flex-wrap items-end justify-between gap-space-md">
             <div className="flex flex-col gap-space-xs">
               <span className="font-label-sm text-label-sm text-secondary uppercase tracking-widest">
-                Side-by-Side Comparison
+                {isLive
+                  ? 'Sample / Demo Simulation · Fixed Time-Slot Walkthrough'
+                  : 'Side-by-Side Comparison'}
               </span>
               <h2 className="font-headline-md text-headline-md text-primary">
                 Original Routine vs. Suggested Routine
@@ -508,10 +762,18 @@ export const RoutineRadarPage: React.FC = () => {
                 </div>
                 <div className="flex items-baseline gap-2 mt-0.5">
                   <span className="font-stat-display text-stat-display text-primary tracking-tight tabular-nums">
-                    {station.aqi}
+                    {isLive
+                      ? naqiValid
+                        ? liveEnv?.indianNaqi.aqi
+                        : '--'
+                      : station.aqi}
                   </span>
                   <span className="font-label-md text-label-md text-error flex items-center gap-0.5 font-semibold">
-                    <MaterialIcon name="arrow_drop_up" className="text-[16px]" /> Peak at 08:00
+                    {isLive
+                      ? naqiValid
+                        ? `${liveEnv?.indianNaqi.category}`
+                        : `NAQI ${liveEnv?.indianNaqi.status ?? 'unavailable'}`
+                      : 'Peak at 08:00'}
                   </span>
                 </div>
               </div>

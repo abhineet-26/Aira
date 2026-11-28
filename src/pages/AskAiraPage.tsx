@@ -22,17 +22,23 @@ const MOBILE_SUGGESTIONS = [
 
 export const AskAiraPage: React.FC = () => {
   const {
+    dataMode,
+    setDataMode,
+    envStatus,
+    liveEnv,
+    indoorZones,
     pendingPrompt,
     clearPendingPrompt,
     station,
     household,
+    householdContextInput,
     purifierBoosted,
     togglePurifierBoost,
     showToast,
   } = useAira();
 
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    assistantService.getInitialMessages()
+    assistantService.getInitialMessages(dataMode)
   );
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -44,12 +50,23 @@ export const AskAiraPage: React.FC = () => {
   const sendQueryRef = useRef<(rawQuery: string, appendUserBubble?: boolean) => Promise<void>>(
     async () => undefined
   );
+  const isLive = dataMode === 'live';
   const livingRoomAqi = purifierBoosted ? 18 : 32;
+  const latestIndoorObs = isLive ? indoorZones[0] ?? null : null;
+  const naqiValid = isLive && liveEnv?.indianNaqi.status === 'valid' && liveEnv.indianNaqi.aqi !== null;
 
-  const persistMessages = useCallback((next: ChatMessage[]) => {
-    setMessages(next);
-    assistantService.saveMessages(next);
-  }, []);
+  useEffect(() => {
+    setMessages(assistantService.getInitialMessages(dataMode));
+    setErrorState(null);
+  }, [dataMode]);
+
+  const persistMessages = useCallback(
+    (next: ChatMessage[]) => {
+      setMessages(next);
+      assistantService.saveMessages(next, dataMode);
+    },
+    [dataMode]
+  );
 
   const sendQuery = useCallback(
     async (rawQuery: string, appendUserBubble = true) => {
@@ -73,14 +90,29 @@ export const AskAiraPage: React.FC = () => {
 
       setIsLoading(true);
       try {
-        const reply = await assistantService.askAira({
-          query: trimmed,
-          location: household.location,
-          outdoorAqi: station.aqi,
-          indoorLivingAqi: livingRoomAqi,
-          householdSummary: `${household.householdName} (${household.members.length} members)`,
-          history: workingHistory.slice(-6).map((m) => ({ sender: m.sender, text: m.text })),
-        });
+        const reply = await assistantService.askAira(
+          isLive
+            ? {
+                query: trimmed,
+                location: household.location,
+                householdSummary: `${household.householdName} (${household.members.length} members)`,
+                householdContext: householdContextInput,
+                history: workingHistory
+                  .slice(-6)
+                  .map((m) => ({ sender: m.sender, text: m.text })),
+              }
+            : {
+                query: trimmed,
+                location: household.location,
+                outdoorAqi: station.aqi,
+                indoorLivingAqi: livingRoomAqi,
+                householdSummary: `${household.householdName} (${household.members.length} members)`,
+                history: workingHistory
+                  .slice(-6)
+                  .map((m) => ({ sender: m.sender, text: m.text })),
+              },
+          dataMode
+        );
 
         const airaMessage: ChatMessage = {
           id: `aira-${Date.now()}`,
@@ -90,21 +122,39 @@ export const AskAiraPage: React.FC = () => {
           timestamp: 'Just now',
           sourceAttribution: reply.sourceAttribution,
           cards: reply.cards,
+          mode: reply.mode,
+          fallbackReason: reply.fallbackReason,
+          modelUsed: reply.modelUsed,
+          safetyDisclaimers: reply.safetyDisclaimers,
+          authoritativeNaqi: reply.authoritativeNaqi,
         };
         persistMessages([...workingHistory, airaMessage]);
       } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Unable to reach guidance service right now.';
         setErrorState({
-          message:
-            err instanceof Error
-              ? err.message
-              : 'Unable to reach guidance service right now.',
+          message: msg,
           query: trimmed,
         });
       } finally {
         setIsLoading(false);
       }
     },
-    [household.householdName, household.location, household.members.length, isLoading, livingRoomAqi, messages, persistMessages, station.aqi]
+    [
+      dataMode,
+      household.householdName,
+      household.location,
+      household.members.length,
+      householdContextInput,
+      isLive,
+      isLoading,
+      livingRoomAqi,
+      messages,
+      persistMessages,
+      station.aqi,
+    ]
   );
 
   useEffect(() => {
@@ -218,24 +268,33 @@ export const AskAiraPage: React.FC = () => {
                     <div className="flex items-center gap-space-sm flex-wrap">
                       <h1 className="font-headline-md text-headline-md text-primary">Ask Aira</h1>
                       <span className="px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm uppercase">
-                        GenAI Companion
+                        {isLive ? 'Grounded Backend AI' : 'Demo Companion'}
                       </span>
                     </div>
                     <p className="font-body-sm text-body-sm text-on-surface-variant mt-space-xs">
-                      Calm, science-backed guidance tailored to your home sensors and{' '}
-                      {household.cityShort}&apos;s sample airshed.
+                      {isLive
+                        ? `Grounded in backend CPCB/OpenAQ observations, Open-Meteo forecasts, and deterministic Phase 4 rules for ${household.location}.`
+                        : `Calm, science-backed guidance tailored to your home sensors and ${household.cityShort}'s sample airshed.`}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-space-xs px-space-sm py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm shrink-0 self-start sm:self-center">
                   <span className="w-2 h-2 rounded-full bg-secondary animate-pulse motion-reduce:animate-none" />
-                  <span>{household.location.split(',')[0]} CPCB · Sample</span>
+                  <span>
+                    {household.location.split(',')[0]} · {isLive ? 'Live API' : 'Sample'}
+                  </span>
                 </div>
               </div>
             </section>
 
             {/* Chat Stream */}
             <section className="flex flex-col gap-space-lg" aria-live="polite">
+              {isLive && messages.length === 0 && (
+                <div className="rounded-xl bg-surface-container-low p-space-lg font-body-md text-body-md text-on-surface-variant">
+                  Ask Aira any question about outdoor windows, indoor ventilation, or daily routines for{' '}
+                  <strong className="text-primary">{household.location}</strong>. The backend fetches live environmental telemetry directly and falls back deterministically if Gemini is unavailable.
+                </div>
+              )}
               {messages.map((msg) =>
                 msg.sender === 'user' ? (
                   <div key={msg.id} className="flex justify-end">
@@ -253,11 +312,36 @@ export const AskAiraPage: React.FC = () => {
                     </div>
                     <div className="flex flex-col gap-space-md flex-1 min-w-0">
                       <div className="rounded-xl rounded-tl-sm bg-surface-container-lowest p-space-lg shadow-sm flex flex-col gap-space-md">
+                        {msg.mode && msg.mode !== 'demo' && (
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full font-label-sm text-[11px] font-semibold ${
+                                msg.mode === 'gemini_grounded'
+                                  ? 'bg-secondary-container text-on-secondary-fixed-variant'
+                                  : 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
+                              }`}
+                            >
+                              {msg.mode === 'gemini_grounded'
+                                ? `Gemini Grounded${msg.modelUsed ? ` · ${msg.modelUsed}` : ''}`
+                                : 'Deterministic Fallback'}
+                            </span>
+                            {msg.fallbackReason && (
+                              <span className="font-label-sm text-label-sm text-on-surface-variant">
+                                {msg.fallbackReason}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <p className="font-body-md text-body-md text-on-surface">{msg.text}</p>
                         {msg.secondaryText && (
                           <p className="font-body-md text-body-md text-on-surface">
                             {msg.secondaryText}
                           </p>
+                        )}
+                        {msg.safetyDisclaimers && msg.safetyDisclaimers.length > 0 && (
+                          <div className="rounded-lg bg-surface-container-low px-space-sm py-space-xs font-label-sm text-label-sm text-on-surface-variant">
+                            {msg.safetyDisclaimers[0]}
+                          </div>
                         )}
 
                         {msg.cards && msg.cards.length > 0 && (
@@ -510,38 +594,57 @@ export const AskAiraPage: React.FC = () => {
             <div className="rounded-xl bg-surface-container-low p-space-lg shadow-sm flex flex-col gap-space-md">
               <div className="flex items-center justify-between">
                 <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">
-                  Live Context (Sample)
+                  {isLive ? 'Live Context' : 'Live Context (Sample)'}
                 </span>
                 <span className="font-label-sm text-label-sm text-secondary flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
-                  Synced
+                  {isLive ? (envStatus === 'error' ? 'Offline' : 'Backend') : 'Synced'}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-space-sm">
                 <div className="rounded-xl bg-surface-container-lowest p-space-md">
                   <span className="font-label-sm text-label-sm text-on-surface-variant">
-                    Indoor · Living
+                    {isLive ? 'Indoor · Logged' : 'Indoor · Living'}
                   </span>
                   <div className="font-stat-display text-stat-display text-primary mt-space-xs">
-                    {livingRoomAqi}
+                    {isLive ? (latestIndoorObs?.pm25 ?? '--') : livingRoomAqi}
                   </div>
                   <span className="font-label-sm text-label-sm text-secondary">
-                    Pure · {purifierBoosted ? 'Boost' : 'Eco'}
+                    {isLive
+                      ? latestIndoorObs
+                        ? `${latestIndoorObs.name} (µg/m³)`
+                        : 'No reading logged'
+                      : `Pure · ${purifierBoosted ? 'Boost' : 'Eco'}`}
                   </span>
                 </div>
                 <div className="rounded-xl bg-surface-container-lowest p-space-md">
                   <span className="font-label-sm text-label-sm text-on-surface-variant">
-                    Outdoor · CPCB
+                    Outdoor · CPCB NAQI
                   </span>
                   <div className="font-stat-display text-stat-display text-on-tertiary-fixed-variant mt-space-xs">
-                    {station.aqi}
+                    {isLive ? (naqiValid ? liveEnv?.indianNaqi.aqi : '--') : station.aqi}
                   </div>
                   <span className="font-label-sm text-label-sm text-on-surface-variant">
-                    {station.aqiCategory} · {Math.round(station.pm25)}µg
+                    {isLive
+                      ? naqiValid
+                        ? liveEnv?.indianNaqi.category
+                        : liveEnv?.forecastContext.pm25 != null
+                        ? `Forecast ~${Math.round(liveEnv.forecastContext.pm25)}µg (Not NAQI)`
+                        : liveEnv?.indianNaqi.status ?? 'Unavailable'
+                      : `${station.aqiCategory} · ${Math.round(station.pm25)}µg`}
                   </span>
                 </div>
               </div>
+              {isLive && envStatus === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => setDataMode('demo')}
+                  className="w-full py-2 rounded-full bg-surface-container-lowest text-primary font-label-sm text-label-sm"
+                >
+                  Backend offline — Switch to Demo Mode
+                </button>
+              )}
 
               <div className="rounded-xl bg-surface-container-lowest p-space-md flex flex-col gap-space-xs">
                 <div className="flex items-center justify-between">
@@ -617,10 +720,10 @@ export const AskAiraPage: React.FC = () => {
                 </span>
                 <div className="flex items-baseline gap-1">
                   <span className="font-headline-sm text-headline-sm text-primary leading-none">
-                    {station.aqi}
+                    {isLive ? (naqiValid ? liveEnv?.indianNaqi.aqi : '--') : station.aqi}
                   </span>
                   <span className="font-label-sm text-label-sm text-secondary font-semibold">
-                    Sample
+                    {isLive ? (naqiValid ? 'NAQI' : 'NAQI N/A') : 'Sample'}
                   </span>
                 </div>
               </div>
@@ -634,14 +737,14 @@ export const AskAiraPage: React.FC = () => {
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
-                  Living Room
+                  {isLive ? latestIndoorObs?.name || 'Indoor Log' : 'Living Room'}
                 </span>
                 <div className="flex items-baseline gap-1">
                   <span className="font-headline-sm text-headline-sm text-primary leading-none">
-                    {livingRoomAqi}
+                    {isLive ? (latestIndoorObs?.pm25 ?? '--') : livingRoomAqi}
                   </span>
                   <span className="font-label-sm text-label-sm text-secondary font-semibold">
-                    Pure
+                    {isLive ? (latestIndoorObs ? 'µg/m³' : 'None') : 'Pure'}
                   </span>
                 </div>
               </div>
@@ -650,7 +753,13 @@ export const AskAiraPage: React.FC = () => {
             <button
               type="button"
               aria-label="Refresh telemetry"
-              onClick={() => showToast('Atmospheric telemetry refreshed (Sample Feed)')}
+              onClick={() =>
+                showToast(
+                  isLive
+                    ? 'Ask Aira fetches fresh environmental data on every question'
+                    : 'Atmospheric telemetry refreshed (Sample Feed)'
+                )
+              }
               className="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors shrink-0"
             >
               <MaterialIcon name="sync" className="text-[16px]" />

@@ -5,9 +5,9 @@ import { BreezeLines, LeafWatermark } from '../components/common/LeafAccent';
 import { MaterialIcon } from '../components/common/MaterialIcon';
 import { useAira } from '../context/AiraContext';
 import { ASSETS, INITIAL_PRIORITIES, POPULAR_LOCATIONS } from '../data/mockData';
-import { HourlyForecastPoint } from '../types/aira';
+import type { HourlyForecastPoint } from '../types/aira';
 
-const MOBILE_ROOMS = [
+const MOBILE_DEMO_ROOMS = [
   { name: 'Living Room', aqi: 24, pm25: 4.2, humidity: 52, tempC: 23.8, efficiency: 94, mode: 'Pure Haven Eco' },
   { name: 'Nursery', aqi: 19, pm25: 3.6, humidity: 51, tempC: 23.2, efficiency: 97, mode: 'Quiet Night' },
   { name: 'Master Bedroom', aqi: 22, pm25: 4.0, humidity: 50, tempC: 23.5, efficiency: 92, mode: 'Sleep Guard' },
@@ -16,11 +16,23 @@ const MOBILE_ROOMS = [
 
 export const TodayPage: React.FC = () => {
   const {
+    dataMode,
+    setDataMode,
+    apiBaseUrl,
+    envStatus,
+    envError,
+    liveEnv,
+    refreshLiveEnvironmental,
+    recStatus,
+    recError,
+    liveRecommendations,
+    refreshRecommendations,
     household,
     updateHousehold,
     station,
     hourlyForecast,
     aqiTrend24h,
+    indoorZones,
     purifierBoosted,
     togglePurifierBoost,
     completedPriorityIds,
@@ -31,26 +43,36 @@ export const TodayPage: React.FC = () => {
   } = useAira();
 
   const [locationMenuOpen, setLocationMenuOpen] = useState(false);
-  const [forecastMetric, setForecastMetric] = useState<'aqi' | 'pm25'>('aqi');
+  const [customLocationInput, setCustomLocationInput] = useState('');
+  const [forecastMetric, setForecastMetric] = useState<'aqi' | 'pm25'>('pm25');
   const [selectedForecast, setSelectedForecast] = useState<HourlyForecastPoint | null>(null);
   const [askInput, setAskInput] = useState('');
   const [voiceActive, setVoiceActive] = useState(false);
   const [routeModalOpen, setRouteModalOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [mobileRoomIdx, setMobileRoomIdx] = useState(0);
+  const [expandedRecId, setExpandedRecId] = useState<string | null>(null);
 
-  const currentMobileRoom = MOBILE_ROOMS[mobileRoomIdx];
+  const currentMobileRoom = MOBILE_DEMO_ROOMS[mobileRoomIdx];
   const livingDisplayAqi = purifierBoosted ? 18 : 24;
+  const latestIndoorObs = dataMode === 'live' ? indoorZones[0] ?? null : null;
 
   const handleSelectLocation = (loc: string) => {
-    const cityShort = loc.split(',')[0].trim();
+    const clean = loc.trim();
+    if (!clean) return;
+    const cityShort = clean.split(',')[0].trim();
     updateHousehold((prev) => ({
       ...prev,
-      location: loc,
-      cityShort: `${cityShort}, Bengaluru`,
+      location: clean,
+      cityShort,
     }));
     setLocationMenuOpen(false);
-    showToast(`Monitoring station switched to ${loc} (Sample Feed)`);
+    setCustomLocationInput('');
+    showToast(
+      dataMode === 'live'
+        ? `Fetching live air context for ${clean}`
+        : `Monitoring station switched to ${clean} (Sample Feed)`
+    );
   };
 
   const handleAskSubmit = (e: React.FormEvent) => {
@@ -65,13 +87,21 @@ export const TodayPage: React.FC = () => {
   };
 
   const handleDownloadSummary = () => {
+    const naqiLine =
+      dataMode === 'demo'
+        ? `Sample AQI: ${station.aqi} (${station.aqiCategory}) | PM2.5: ${station.pm25} µg/m³`
+        : liveEnv?.indianNaqi.status === 'valid'
+        ? `Indian CPCB NAQI: ${liveEnv.indianNaqi.aqi} (${liveEnv.indianNaqi.category})`
+        : `Indian CPCB NAQI: ${liveEnv?.indianNaqi.status ?? 'unavailable'} (${liveEnv?.indianNaqi.reason ?? '16h coverage unavailable'})`;
+
     const summaryText = [
       `Aira Family Air Briefing — ${household.householdName}`,
-      `Location: ${station.neighbourhood} (${station.stationName})`,
-      `Notice: Demonstration / Sample Environmental Feed`,
-      `Current AQI: ${station.aqi} (${station.aqiCategory}) | PM2.5: ${station.pm25} µg/m³`,
-      `Cleanest Window: 2:00 PM – 5:00 PM (Predicted ~110 AQI)`,
-      `Living Room Sanctuary: ${livingDisplayAqi} AQI (${purifierBoosted ? 'Boost Active' : 'Eco Active'})`,
+      `Mode: ${dataMode === 'live' ? 'Live Backend API' : 'Sample / Demo Data'}`,
+      `Location: ${dataMode === 'live' ? liveEnv?.locationLabel || household.location : station.neighbourhood}`,
+      naqiLine,
+      dataMode === 'live' && liveEnv?.forecastContext.pm25 != null
+        ? `Open-Meteo Forecast PM2.5 (Not NAQI): ${liveEnv.forecastContext.pm25} µg/m³`
+        : `Cleanest Window: 2:00 PM – 5:00 PM (Sample Forecast ~110 AQI)`,
     ].join('\n');
 
     try {
@@ -90,7 +120,7 @@ export const TodayPage: React.FC = () => {
     }
   };
 
-  const handlePriorityClick = (priorityId: string) => {
+  const handleDemoPriorityClick = (priorityId: string) => {
     if (priorityId === 'p2') {
       togglePurifierBoost();
       return;
@@ -102,6 +132,24 @@ export const TodayPage: React.FC = () => {
     }
     togglePriorityAction('p1', '7:30 AM Indoor Gym reminder set');
   };
+
+  // Optimal forecast window computed from real hourlyForecast in live mode
+  const optimalPoint = hourlyForecast.find((pt) => pt.isOptimal) ?? null;
+
+  const isLive = dataMode === 'live';
+  const naqiValid = isLive && liveEnv?.indianNaqi.status === 'valid' && liveEnv.indianNaqi.aqi !== null;
+  const groundAvailable =
+    isLive &&
+    liveEnv != null &&
+    (liveEnv.groundStation.status === 'available' || liveEnv.groundStation.status === 'stale');
+
+  const liveUsAqi =
+    liveEnv?.forecastContext.modelIndices.find((m) => m.index_system === 'us_aqi')?.value ?? null;
+  const liveEaqi =
+    liveEnv?.forecastContext.modelIndices.find((m) => m.index_system === 'european_aqi')?.value ??
+    null;
+
+  const activeRecommendations = isLive ? liveRecommendations?.all ?? [] : [];
 
   return (
     <div className="flex flex-col w-full">
@@ -125,17 +173,30 @@ export const TodayPage: React.FC = () => {
               <div className="flex items-center gap-space-xs flex-wrap">
                 <span className="inline-flex items-center gap-1.5 px-space-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold uppercase tracking-wider">
                   <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
-                  Sample Domestic Telemetry
+                  {isLive ? 'Live Backend API' : 'Sample Domestic Telemetry'}
                 </span>
                 <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">
-                  · {station.updatedLabel}
+                  ·{' '}
+                  {isLive
+                    ? envStatus === 'loading'
+                      ? 'Fetching environmental snapshot...'
+                      : envStatus === 'error'
+                      ? 'Backend unavailable'
+                      : liveEnv
+                      ? `Retrieved ${new Date(liveEnv.retrievedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      : 'Ready'
+                    : station.updatedLabel}
                 </span>
               </div>
               <h1 className="font-headline-lg text-headline-lg text-primary tracking-tight">
-                Good morning, {household.primaryUserName.split(' ')[0]}. Let&apos;s make today a little easier on your lungs.
+                {isLive
+                  ? `Clean-air briefing for ${liveEnv?.locationLabel || household.location}.`
+                  : `Good morning, ${household.primaryUserName.split(' ')[0]}. Let's make today a little easier on your lungs.`}
               </h1>
               <p className="font-body-md text-body-md text-on-surface-variant">
-                Atmospheric inversion in {station.city} is trapping vehicular particulates. Protect early routines before the 2 PM clearing window.
+                {isLive
+                  ? 'Measured ground observations, Open-Meteo model forecasts, and deterministic household rules are kept strictly separated.'
+                  : `Atmospheric inversion in ${station.city} is trapping vehicular particulates. Protect early routines before the 2 PM clearing window.`}
               </p>
             </div>
 
@@ -147,11 +208,11 @@ export const TodayPage: React.FC = () => {
                   type="button"
                   onClick={() => setLocationMenuOpen((prev) => !prev)}
                   className="group flex items-center gap-space-xs px-space-md py-space-sm rounded-full bg-surface-container-lowest shadow-sm hover:bg-surface-container transition-colors"
-                  title="Select Monitoring Station"
+                  title="Select Monitoring Location"
                 >
                   <MaterialIcon name="location_on" className="text-secondary text-lg" />
                   <span className="font-label-md text-label-md text-on-surface font-medium">
-                    {station.neighbourhood}
+                    {isLive ? liveEnv?.locationLabel || household.location : station.neighbourhood}
                   </span>
                   <MaterialIcon
                     name="arrow_drop_down"
@@ -161,9 +222,32 @@ export const TodayPage: React.FC = () => {
                   />
                 </button>
                 {locationMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-surface-container-lowest shadow-lg border border-surface-variant p-2 z-50 flex flex-col gap-1">
+                  <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-surface-container-lowest shadow-lg border border-surface-variant p-2 z-50 flex flex-col gap-1.5">
+                    {isLive && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleSelectLocation(customLocationInput);
+                        }}
+                        className="flex items-center gap-1.5 p-1"
+                      >
+                        <input
+                          type="text"
+                          value={customLocationInput}
+                          onChange={(e) => setCustomLocationInput(e.target.value)}
+                          placeholder="Search any city or locality..."
+                          className="flex-1 px-3 py-1.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm text-body-sm focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          className="px-3 py-1.5 rounded-xl bg-primary-container text-on-primary font-label-sm text-label-sm"
+                        >
+                          Go
+                        </button>
+                      </form>
+                    )}
                     <span className="px-3 py-1 font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                      Sample Stations
+                      {isLive ? 'Quick Locations' : 'Sample Stations'}
                     </span>
                     {POPULAR_LOCATIONS.map((loc) => (
                       <button
@@ -186,11 +270,28 @@ export const TodayPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Station Badge */}
-              <div className="flex items-center gap-1.5 px-space-md py-space-sm rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
-                <span className="w-2 h-2 rounded-full bg-secondary" />
-                <span>{station.stationId.toUpperCase()} · Demo Mode</span>
-              </div>
+              {/* Station / Refresh Badge */}
+              {isLive ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void refreshLiveEnvironmental();
+                    void refreshRecommendations();
+                  }}
+                  className="flex items-center gap-1.5 px-space-md py-space-sm rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high font-label-sm text-label-sm transition-colors"
+                >
+                  <MaterialIcon
+                    name="sync"
+                    className={`text-sm ${envStatus === 'loading' ? 'animate-spin' : ''}`}
+                  />
+                  <span>Refresh Live</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 px-space-md py-space-sm rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
+                  <span className="w-2 h-2 rounded-full bg-secondary" />
+                  <span>{station.stationId.toUpperCase()} · Demo Mode</span>
+                </div>
+              )}
 
               {/* Export Family Briefing CTA */}
               <button
@@ -203,6 +304,46 @@ export const TodayPage: React.FC = () => {
               </button>
             </div>
           </header>
+
+          {/* Honest Live Error Banner (Zero Silent Mock Fallback) */}
+          {isLive && envStatus === 'error' && envError && (
+            <section
+              role="alert"
+              className="rounded-2xl bg-error-container/70 text-on-error-container p-space-lg flex flex-col md:flex-row md:items-center justify-between gap-space-md shadow-sm"
+            >
+              <div className="flex items-start gap-space-md">
+                <MaterialIcon name="cloud_off" className="text-2xl shrink-0 mt-0.5" />
+                <div className="flex flex-col gap-1">
+                  <span className="font-headline-sm text-headline-sm">
+                    Live Environmental Feed Unavailable
+                  </span>
+                  <p className="font-body-sm text-body-sm">{envError.message}</p>
+                  <span className="font-label-sm text-label-sm opacity-80">
+                    Endpoint: {apiBaseUrl} · Live mode never substitutes sample numbers on failure.
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-space-sm shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void refreshLiveEnvironmental();
+                    void refreshRecommendations();
+                  }}
+                  className="px-space-md py-space-sm rounded-full bg-primary text-on-primary font-label-md text-label-md"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDataMode('demo')}
+                  className="px-space-md py-space-sm rounded-full bg-surface-container-lowest text-primary font-label-md text-label-md"
+                >
+                  Switch to Demo Mode
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* Main Asymmetric Dashboard Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-xl items-start">
@@ -219,129 +360,339 @@ export const TodayPage: React.FC = () => {
                   <BreezeLines className="absolute right-12 top-6 w-56 h-20 text-secondary/20" />
                 </div>
 
-                {/* Watermark Notice / Transparency Guardrail */}
+                {/* Source / Provenance Strip */}
                 <div className="relative z-10 flex items-center justify-between flex-wrap gap-space-xs px-space-sm py-1.5 rounded-md bg-surface-container font-label-sm text-label-sm text-on-surface-variant tracking-wider uppercase">
                   <span className="flex items-center gap-1.5">
-                    <MaterialIcon name="verified_user" className="text-sm text-tertiary-fixed-dim" />
-                    {station.stationName}
+                    <MaterialIcon
+                      name={isLive && !groundAvailable ? 'sensors_off' : 'verified_user'}
+                      className="text-sm text-tertiary-fixed-dim"
+                    />
+                    {isLive
+                      ? liveEnv?.groundStation.stationName ||
+                        (envStatus === 'loading'
+                          ? 'Connecting to ground station...'
+                          : liveEnv?.groundStation.sourceAttribution || 'Ground Station Unavailable')
+                      : station.stationName}
                   </span>
                   <span className="font-semibold text-outline text-[10px]">
-                    Demo Data · Illustrative Purpose Only
+                    {isLive
+                      ? liveEnv
+                        ? `Ground: ${liveEnv.groundStation.status}${
+                            liveEnv.groundStation.freshness.age_minutes != null
+                              ? ` · ${Math.round(liveEnv.groundStation.freshness.age_minutes)}m old`
+                              : ''
+                          }`
+                        : envStatus.toUpperCase()
+                      : 'Demo Data · Illustrative Purpose Only'}
                   </span>
                 </div>
 
                 {/* Master AQI Split Display */}
-                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-space-lg">
-                  <div className="flex items-baseline gap-space-md">
-                    <div className="flex flex-col">
-                      <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">
-                        Indian National AQI
-                      </span>
-                      <span className="font-stat-display text-stat-display text-primary leading-none tracking-tighter tabular-nums">
-                        {station.aqi}
+                {isLive ? (
+                  envStatus === 'loading' && !liveEnv ? (
+                    <div className="relative z-10 py-space-lg flex items-center gap-space-sm text-on-surface-variant">
+                      <MaterialIcon name="sync" className="text-xl animate-spin text-secondary" />
+                      <span className="font-body-md text-body-md">
+                        Loading CPCB/OpenAQ ground station &amp; Open-Meteo forecast...
                       </span>
                     </div>
-                    <div className="flex flex-col gap-space-xs">
-                      <div
-                        className={`inline-flex items-center gap-1.5 px-space-md py-1 rounded-full font-headline-sm text-headline-sm font-semibold ${
-                          station.aqi >= 150
-                            ? 'bg-error-container text-on-error-container'
-                            : 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
-                        }`}
-                      >
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full animate-ping ${
-                            station.aqi >= 150 ? 'bg-error' : 'bg-on-tertiary-container'
-                          }`}
-                        />
-                        {station.aqiCategory}
+                  ) : liveEnv ? (
+                    <>
+                      <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-space-lg">
+                        <div className="flex items-baseline gap-space-md">
+                          <div className="flex flex-col">
+                            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">
+                              Indian National AQI (CPCB)
+                            </span>
+                            <span className="font-stat-display text-stat-display text-primary leading-none tracking-tighter tabular-nums">
+                              {naqiValid ? liveEnv.indianNaqi.aqi : '--'}
+                            </span>
+                          </div>
+                          <div className="flex flex-col gap-space-xs max-w-md">
+                            <div
+                              className={`inline-flex items-center gap-1.5 px-space-md py-1 rounded-full font-headline-sm text-headline-sm font-semibold self-start ${
+                                naqiValid
+                                  ? (liveEnv.indianNaqi.aqi ?? 0) >= 201
+                                    ? 'bg-error-container text-on-error-container'
+                                    : (liveEnv.indianNaqi.aqi ?? 0) >= 101
+                                    ? 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
+                                    : 'bg-secondary-container text-on-secondary-fixed-variant'
+                                  : 'bg-surface-container-high text-on-surface-variant'
+                              }`}
+                            >
+                              {naqiValid
+                                ? liveEnv.indianNaqi.category
+                                : liveEnv.indianNaqi.status === 'insufficient_data'
+                                ? 'Insufficient 16h Data'
+                                : 'NAQI Unavailable'}
+                            </div>
+                            <span className="font-body-sm text-body-sm text-on-surface-variant">
+                              {naqiValid
+                                ? `Verified 16h+ measured CPCB NAQI · Dominant: ${liveEnv.indianNaqi.dominant_pollutant ?? 'PM2.5'}`
+                                : liveEnv.indianNaqi.reason ||
+                                  'Verified 16-hour CPCB averaging coverage is unavailable; model indices are shown separately below.'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Measured Ground Station Highlight Capsule */}
+                        <div className="flex flex-col justify-center px-space-md py-space-sm rounded-xl bg-surface-container-low max-w-xs">
+                          <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-medium">
+                            {liveEnv.groundStation.pm25?.value != null
+                              ? 'Measured Station PM2.5'
+                              : 'Forecast Reference (Not NAQI)'}
+                          </span>
+                          <span className="font-headline-sm text-headline-sm text-primary font-semibold tabular-nums">
+                            {liveEnv.groundStation.pm25?.value != null
+                              ? `${liveEnv.groundStation.pm25.value} ${liveEnv.groundStation.pm25.unit}`
+                              : liveEnv.forecastContext.pm25 != null
+                              ? `~${Math.round(liveEnv.forecastContext.pm25 * 10) / 10} µg/m³`
+                              : 'Unavailable'}
+                          </span>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant mt-0.5">
+                            {liveEnv.groundStation.pm25?.value != null
+                              ? `Classification: ${liveEnv.groundStation.pm25.classification}${
+                                  liveEnv.groundStation.pm25.is_stale ? ' (Stale)' : ''
+                                }`
+                              : liveEnv.forecastContext.pm25 != null
+                              ? 'Open-Meteo model forecast'
+                              : liveEnv.groundStation.statusReason || 'No station reading'}
+                          </span>
+                        </div>
                       </div>
-                      <span className="font-body-sm text-body-sm text-on-surface-variant">
-                        Sensitive groups may experience respiratory irritation
-                      </span>
+
+                      {/* Secondary Ground + Weather Strip */}
+                      <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-space-sm pt-space-xs">
+                        <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            Station PM10
+                          </span>
+                          <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
+                            {liveEnv.groundStation.pm10?.value != null
+                              ? liveEnv.groundStation.pm10.value
+                              : '--'}{' '}
+                            <span className="font-label-sm text-label-sm text-outline font-normal">
+                              {liveEnv.groundStation.pm10?.unit ?? 'µg/m³'}
+                            </span>
+                          </span>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant capitalize">
+                            {liveEnv.groundStation.pm10?.classification ?? 'unavailable'}
+                            {liveEnv.groundStation.pm10?.is_stale ? ' · stale' : ''}
+                          </span>
+                        </div>
+                        <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            Station NO₂
+                          </span>
+                          <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
+                            {liveEnv.groundStation.no2?.value != null
+                              ? liveEnv.groundStation.no2.value
+                              : '--'}{' '}
+                            <span className="font-label-sm text-label-sm text-outline font-normal">
+                              {liveEnv.groundStation.no2?.unit ?? 'µg/m³'}
+                            </span>
+                          </span>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant capitalize">
+                            {liveEnv.groundStation.no2?.classification ?? 'unavailable'}
+                            {liveEnv.groundStation.no2?.is_stale ? ' · stale' : ''}
+                          </span>
+                        </div>
+                        <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            Humidity (Model)
+                          </span>
+                          <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
+                            {liveEnv.forecastContext.weather?.humidity_pct != null
+                              ? `${Math.round(liveEnv.forecastContext.weather.humidity_pct)}%`
+                              : '--'}
+                          </span>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            {liveEnv.forecastContext.weather?.temperature_c != null
+                              ? `${liveEnv.forecastContext.weather.temperature_c}°C`
+                              : 'Open-Meteo'}
+                          </span>
+                        </div>
+                        <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            Surface Wind (Model)
+                          </span>
+                          <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
+                            {liveEnv.forecastContext.weather?.wind_speed_kmh != null
+                              ? Math.round(liveEnv.forecastContext.weather.wind_speed_kmh)
+                              : '--'}{' '}
+                            <span className="font-label-sm text-label-sm text-outline font-normal">
+                              km/h
+                            </span>
+                          </span>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            {liveEnv.forecastContext.weather?.boundary_layer_height_m != null
+                              ? `BLH ${Math.round(liveEnv.forecastContext.weather.boundary_layer_height_m)}m`
+                              : 'Open-Meteo'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Separated Model Forecast Context Banner (Explicitly NOT Indian NAQI) */}
+                      <div className="relative z-10 rounded-xl bg-surface-container-low border border-surface-variant p-space-md flex flex-col gap-space-xs">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-semibold">
+                            Atmospheric Model Forecast · Not Indian CPCB NAQI
+                          </span>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            {liveEnv.forecastContext.sourceAttribution}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-space-md font-body-sm text-body-sm text-on-surface">
+                          <span>
+                            Forecast PM2.5:{' '}
+                            <strong>
+                              {liveEnv.forecastContext.pm25 != null
+                                ? `${Math.round(liveEnv.forecastContext.pm25 * 10) / 10} µg/m³`
+                                : 'Unavailable'}
+                            </strong>
+                          </span>
+                          <span>
+                            Forecast PM10:{' '}
+                            <strong>
+                              {liveEnv.forecastContext.pm10 != null
+                                ? `${Math.round(liveEnv.forecastContext.pm10 * 10) / 10} µg/m³`
+                                : 'Unavailable'}
+                            </strong>
+                          </span>
+                          {liveUsAqi !== null && (
+                            <span>
+                              US AQI (Model): <strong>{Math.round(liveUsAqi)}</strong>
+                            </span>
+                          )}
+                          {liveEaqi !== null && (
+                            <span>
+                              European AQI (Model): <strong>{Math.round(liveEaqi)}</strong>
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-label-sm text-label-sm text-on-surface-variant">
+                          {liveEnv.forecastContext.note}
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="relative z-10 py-space-md font-body-sm text-body-sm text-on-surface-variant">
+                      Environmental data is currently unavailable.
                     </div>
-                  </div>
+                  )
+                ) : (
+                  /* DEMO MODE HERO CARD */
+                  <>
+                    <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-space-lg">
+                      <div className="flex items-baseline gap-space-md">
+                        <div className="flex flex-col">
+                          <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">
+                            Indian National AQI (Sample)
+                          </span>
+                          <span className="font-stat-display text-stat-display text-primary leading-none tracking-tighter tabular-nums">
+                            {station.aqi}
+                          </span>
+                        </div>
+                        <div className="flex flex-col gap-space-xs">
+                          <div
+                            className={`inline-flex items-center gap-1.5 px-space-md py-1 rounded-full font-headline-sm text-headline-sm font-semibold ${
+                              station.aqi >= 150
+                                ? 'bg-error-container text-on-error-container'
+                                : 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
+                            }`}
+                          >
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full animate-ping ${
+                                station.aqi >= 150 ? 'bg-error' : 'bg-on-tertiary-container'
+                              }`}
+                            />
+                            {station.aqiCategory}
+                          </div>
+                          <span className="font-body-sm text-body-sm text-on-surface-variant">
+                            Sensitive groups may experience respiratory irritation
+                          </span>
+                        </div>
+                      </div>
 
-                  {/* Primary Pollutant Capsule */}
-                  <div className="flex flex-col justify-center px-space-md py-space-sm rounded-xl bg-surface-container-low max-w-xs">
-                    <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-medium">
-                      Dominant Vector
-                    </span>
-                    <span className="font-headline-sm text-headline-sm text-primary font-semibold tabular-nums">
-                      PM2.5 · {station.pm25} µg/m³
-                    </span>
-                    <div className="flex items-center gap-1 font-label-sm text-label-sm text-error mt-0.5">
-                      <MaterialIcon name="trending_up" className="text-sm" />
-                      <span>{(station.pm25 / 25).toFixed(1)}× WHO 24h Reference</span>
+                      <div className="flex flex-col justify-center px-space-md py-space-sm rounded-xl bg-surface-container-low max-w-xs">
+                        <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-medium">
+                          Dominant Vector
+                        </span>
+                        <span className="font-headline-sm text-headline-sm text-primary font-semibold tabular-nums">
+                          PM2.5 · {station.pm25} µg/m³
+                        </span>
+                        <div className="flex items-center gap-1 font-label-sm text-label-sm text-error mt-0.5">
+                          <MaterialIcon name="trending_up" className="text-sm" />
+                          <span>{(station.pm25 / 25).toFixed(1)}× WHO 24h Reference</span>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
 
-                {/* Secondary Environmental Strip */}
-                <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-space-sm pt-space-xs">
-                  <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Coarse PM10
-                    </span>
-                    <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
-                      {station.pm10}{' '}
-                      <span className="font-label-sm text-label-sm text-outline font-normal">
-                        µg/m³
-                      </span>
-                    </span>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Moderate
-                    </span>
-                  </div>
-                  <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Nitrogen Dioxide (NO₂)
-                    </span>
-                    <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
-                      {station.no2}{' '}
-                      <span className="font-label-sm text-label-sm text-outline font-normal">
-                        ppb
-                      </span>
-                    </span>
-                    <span className="font-label-sm text-label-sm text-secondary font-medium">
-                      Standard
-                    </span>
-                  </div>
-                  <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Relative Humidity
-                    </span>
-                    <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
-                      {station.humidity}%
-                    </span>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Comfortable
-                    </span>
-                  </div>
-                  <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Surface Wind
-                    </span>
-                    <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
-                      {station.windSpeedKmh}{' '}
-                      <span className="font-label-sm text-label-sm text-outline font-normal">
-                        km/h
-                      </span>
-                    </span>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      {station.windDirection}
-                    </span>
-                  </div>
-                </div>
+                    <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-space-sm pt-space-xs">
+                      <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
+                        <span className="font-label-sm text-label-sm text-on-surface-variant">
+                          Coarse PM10
+                        </span>
+                        <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
+                          {station.pm10}{' '}
+                          <span className="font-label-sm text-label-sm text-outline font-normal">
+                            µg/m³
+                          </span>
+                        </span>
+                        <span className="font-label-sm text-label-sm text-on-surface-variant">
+                          Moderate
+                        </span>
+                      </div>
+                      <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
+                        <span className="font-label-sm text-label-sm text-on-surface-variant">
+                          Nitrogen Dioxide (NO₂)
+                        </span>
+                        <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
+                          {station.no2}{' '}
+                          <span className="font-label-sm text-label-sm text-outline font-normal">
+                            ppb
+                          </span>
+                        </span>
+                        <span className="font-label-sm text-label-sm text-secondary font-medium">
+                          Standard
+                        </span>
+                      </div>
+                      <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
+                        <span className="font-label-sm text-label-sm text-on-surface-variant">
+                          Relative Humidity
+                        </span>
+                        <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
+                          {station.humidity}%
+                        </span>
+                        <span className="font-label-sm text-label-sm text-on-surface-variant">
+                          Comfortable
+                        </span>
+                      </div>
+                      <div className="p-space-sm rounded-xl bg-surface-container-low flex flex-col">
+                        <span className="font-label-sm text-label-sm text-on-surface-variant">
+                          Surface Wind
+                        </span>
+                        <span className="font-headline-sm text-headline-sm text-on-surface font-semibold tabular-nums">
+                          {station.windSpeedKmh}{' '}
+                          <span className="font-label-sm text-label-sm text-outline font-normal">
+                            km/h
+                          </span>
+                        </span>
+                        <span className="font-label-sm text-label-sm text-on-surface-variant">
+                          {station.windDirection}
+                        </span>
+                      </div>
+                    </div>
 
-                {/* Editorial Source Stamp Footer */}
-                <div className="relative z-10 flex items-center justify-between flex-wrap text-on-surface-variant font-label-sm text-label-sm pt-space-xs">
-                  <span className="flex items-center gap-1">
-                    <MaterialIcon name="tune" className="text-sm text-secondary" />
-                    {station.calibrationNote}
-                  </span>
-                  <span className="text-outline">{station.sourceLabel}</span>
-                </div>
+                    <div className="relative z-10 flex items-center justify-between flex-wrap text-on-surface-variant font-label-sm text-label-sm pt-space-xs">
+                      <span className="flex items-center gap-1">
+                        <MaterialIcon name="tune" className="text-sm text-secondary" />
+                        {station.calibrationNote}
+                      </span>
+                      <span className="text-outline">{station.sourceLabel}</span>
+                    </div>
+                  </>
+                )}
               </section>
 
               {/* Compact Hourly Air Forecast Timeline */}
@@ -352,7 +703,9 @@ export const TodayPage: React.FC = () => {
                       Today&apos;s Air Forecast
                     </h2>
                     <span className="font-body-sm text-body-sm text-on-surface-variant">
-                      Plan outdoor movement around meteorological dispersion windows
+                      {isLive
+                        ? 'Open-Meteo atmospheric dispersion forecast (not official Indian NAQI)'
+                        : 'Plan outdoor movement around meteorological dispersion windows'}
                     </span>
                   </div>
                   {/* Metric Toggle Pill */}
@@ -366,7 +719,7 @@ export const TodayPage: React.FC = () => {
                           : 'text-on-surface-variant hover:text-on-surface'
                       }`}
                     >
-                      AQI Index
+                      {isLive ? 'Model US AQI' : 'AQI Index'}
                     </button>
                     <button
                       type="button"
@@ -382,244 +735,418 @@ export const TodayPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-space-sm pt-space-xs">
-                  {/* Highlight Banner */}
-                  <div className="flex items-center justify-between px-space-md py-space-xs rounded-xl bg-gradient-to-r from-secondary-container via-secondary-fixed/40 to-secondary-container text-on-secondary-fixed-variant border border-secondary/20 relative overflow-hidden">
-                    <div className="absolute -right-4 -top-6 w-20 h-20 text-secondary/15 pointer-events-none">
-                      <LeafWatermark className="w-20 h-20" />
-                    </div>
-                    <div className="flex items-center gap-space-xs font-label-md text-label-md relative z-10">
-                      <MaterialIcon name="potted_plant" className="text-base text-secondary" />
-                      <span>
-                        Cleanest Atmospheric Window: 2:00 PM – 5:00 PM (Forecast 110 AQI)
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 relative z-10">
-                      <MaterialIcon name="eco" className="text-xs text-secondary" />
-                      <span className="font-label-sm text-label-sm uppercase tracking-wide font-semibold text-secondary">
-                        Optimal Window
-                      </span>
-                    </div>
+                {hourlyForecast.length === 0 ? (
+                  <div className="p-space-md rounded-xl bg-surface-container-low font-body-sm text-body-sm text-on-surface-variant">
+                    {envStatus === 'loading'
+                      ? 'Loading Open-Meteo hourly forecast...'
+                      : 'Hourly forecast is currently unavailable.'}
                   </div>
-
-                  {/* Stepped Timeline Horizon */}
-                  <div className="grid grid-cols-6 gap-space-xs pt-space-md">
-                    {hourlyForecast.map((point) => {
-                      const val = forecastMetric === 'aqi' ? point.aqi : point.pm25;
-                      const maxVal = forecastMetric === 'aqi' ? 200 : 110;
-                      const heightPct = Math.max(24, Math.min(92, Math.round((val / maxVal) * 100)));
-                      const isSelected = selectedForecast?.time === point.time;
-
-                      return (
-                        <button
-                          key={point.time}
-                          type="button"
-                          onClick={() => setSelectedForecast(point)}
-                          className="flex flex-col items-center gap-space-xs text-center group cursor-pointer relative focus:outline-none"
-                        >
-                          {point.isCurrent && (
-                            <div className="absolute -top-3 px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-sm text-[10px] uppercase font-bold tracking-wider">
-                              Now
-                            </div>
-                          )}
-                          {point.isOptimal && (
-                            <div className="absolute -top-2 flex items-center justify-center">
-                              <MaterialIcon name="eco" className="text-[13px] text-secondary" />
-                            </div>
-                          )}
-                          <span
-                            className={`font-label-sm text-label-sm ${
-                              point.isCurrent
-                                ? 'text-primary font-bold'
-                                : point.isOptimal
-                                ? 'text-secondary font-bold pt-1'
-                                : 'text-on-surface-variant'
-                            }`}
-                          >
-                            {point.time}
-                          </span>
-                          <div
-                            className={`w-full h-32 rounded-lg flex flex-col justify-end p-1.5 transition-all ${
-                              point.isOptimal
-                                ? 'bg-secondary-fixed/40 border border-secondary/35 shadow-sm'
-                                : point.isCurrent
-                                ? 'bg-surface-container-high shadow-sm'
-                                : 'bg-surface-container group-hover:bg-surface-container-high'
-                            } ${isSelected ? 'ring-2 ring-secondary' : ''}`}
-                          >
-                            <div
-                              className={`w-full flex items-center justify-center font-label-sm text-label-sm font-semibold tabular-nums transition-all ${
-                                point.isOptimal
-                                  ? 'bg-secondary-container rounded-tl-2xl rounded-tr-md rounded-b-md text-on-secondary-container font-bold shadow-inner'
-                                  : point.classification === 'measured'
-                                  ? 'bg-primary-container rounded-md text-on-primary'
-                                  : point.label === 'Moderate'
-                                  ? 'bg-secondary rounded-md text-on-primary opacity-90'
-                                  : 'bg-primary-container/85 rounded-md text-on-primary'
-                              }`}
-                              style={{ height: `${heightPct}%` }}
-                            >
-                              {val}
-                            </div>
-                          </div>
-                          <span
-                            className={`font-label-sm text-label-sm ${
-                              point.isHighRisk
-                                ? 'text-error font-medium'
-                                : point.isOptimal
-                                ? 'text-secondary font-semibold'
-                                : 'text-outline'
-                            }`}
-                          >
-                            {point.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {selectedForecast && (
-                    <div className="px-space-md py-2 rounded-xl bg-surface-container-low flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-                      <span>
-                        <strong className="text-primary">{selectedForecast.time}</strong> ·{' '}
-                        {selectedForecast.aqi} AQI ({selectedForecast.pm25} µg/m³ PM2.5) ·{' '}
-                        <span className="capitalize font-medium text-secondary">
-                          {selectedForecast.classification}
+                ) : (
+                  <div className="flex flex-col gap-space-sm pt-space-xs">
+                    {/* Highlight Banner */}
+                    <div className="flex items-center justify-between px-space-md py-space-xs rounded-xl bg-gradient-to-r from-secondary-container via-secondary-fixed/40 to-secondary-container text-on-secondary-fixed-variant border border-secondary/20 relative overflow-hidden">
+                      <div className="absolute -right-4 -top-6 w-20 h-20 text-secondary/15 pointer-events-none">
+                        <LeafWatermark className="w-20 h-20" />
+                      </div>
+                      <div className="flex items-center gap-space-xs font-label-md text-label-md relative z-10">
+                        <MaterialIcon name="potted_plant" className="text-base text-secondary" />
+                        <span>
+                          {isLive && optimalPoint
+                            ? `Lowest Forecast PM2.5 Window: ${optimalPoint.time} (${optimalPoint.pm25} µg/m³ · Model US AQI ${optimalPoint.aqi})`
+                            : 'Cleanest Atmospheric Window: 2:00 PM – 5:00 PM (Sample Forecast 110 AQI)'}
                         </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => navigate('routine-radar')}
-                        className="font-label-sm text-label-sm text-secondary hover:underline"
-                      >
-                        Adjust Routine →
-                      </button>
+                      </div>
+                      <div className="flex items-center gap-1 relative z-10">
+                        <MaterialIcon name="eco" className="text-xs text-secondary" />
+                        <span className="font-label-sm text-label-sm uppercase tracking-wide font-semibold text-secondary">
+                          {isLive ? 'Forecast Window' : 'Optimal Window'}
+                        </span>
+                      </div>
                     </div>
-                  )}
 
-                  {/* Legend & Model Tag */}
-                  <div className="flex items-center justify-between flex-wrap gap-2 text-on-surface-variant font-label-sm text-label-sm pt-space-xs">
-                    <div className="flex items-center gap-space-md">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-primary-container" />
-                        Measured Readings (Sample)
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-secondary" />
-                        Atmospheric Forecast Model
-                      </span>
+                    {/* Stepped Timeline Horizon */}
+                    <div className="grid grid-cols-6 gap-space-xs pt-space-md">
+                      {hourlyForecast.map((point) => {
+                        const val = forecastMetric === 'aqi' ? point.aqi : point.pm25;
+                        const maxVal = forecastMetric === 'aqi' ? 200 : 110;
+                        const heightPct = Math.max(
+                          24,
+                          Math.min(92, Math.round((val / maxVal) * 100))
+                        );
+                        const isSelected = selectedForecast?.time === point.time;
+
+                        return (
+                          <button
+                            key={point.time}
+                            type="button"
+                            onClick={() => setSelectedForecast(point)}
+                            className="flex flex-col items-center gap-space-xs text-center group cursor-pointer relative focus:outline-none"
+                          >
+                            {point.isCurrent && (
+                              <div className="absolute -top-3 px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-sm text-[10px] uppercase font-bold tracking-wider">
+                                Now
+                              </div>
+                            )}
+                            {point.isOptimal && (
+                              <div className="absolute -top-2 flex items-center justify-center">
+                                <MaterialIcon name="eco" className="text-[13px] text-secondary" />
+                              </div>
+                            )}
+                            <span
+                              className={`font-label-sm text-label-sm ${
+                                point.isCurrent
+                                  ? 'text-primary font-bold'
+                                  : point.isOptimal
+                                  ? 'text-secondary font-bold pt-1'
+                                  : 'text-on-surface-variant'
+                              }`}
+                            >
+                              {point.time}
+                            </span>
+                            <div
+                              className={`w-full h-32 rounded-lg flex flex-col justify-end p-1.5 transition-all ${
+                                point.isOptimal
+                                  ? 'bg-secondary-fixed/40 border border-secondary/35 shadow-sm'
+                                  : point.isCurrent
+                                  ? 'bg-surface-container-high shadow-sm'
+                                  : 'bg-surface-container group-hover:bg-surface-container-high'
+                              } ${isSelected ? 'ring-2 ring-secondary' : ''}`}
+                            >
+                              <div
+                                className={`w-full flex items-center justify-center font-label-sm text-label-sm font-semibold tabular-nums transition-all ${
+                                  point.isOptimal
+                                    ? 'bg-secondary-container rounded-tl-2xl rounded-tr-md rounded-b-md text-on-secondary-container font-bold shadow-inner'
+                                    : point.classification === 'measured'
+                                    ? 'bg-primary-container rounded-md text-on-primary'
+                                    : point.label === 'Moderate'
+                                    ? 'bg-secondary rounded-md text-on-primary opacity-90'
+                                    : 'bg-primary-container/85 rounded-md text-on-primary'
+                                }`}
+                                style={{ height: `${heightPct}%` }}
+                              >
+                                {val}
+                              </div>
+                            </div>
+                            <span
+                              className={`font-label-sm text-label-sm ${
+                                point.isHighRisk
+                                  ? 'text-error font-medium'
+                                  : point.isOptimal
+                                  ? 'text-secondary font-semibold'
+                                  : 'text-outline'
+                              }`}
+                            >
+                              {point.label}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
-                    <span className="italic text-outline flex items-center gap-1">
-                      <MaterialIcon name="nest_eco_leaf" className="text-xs text-secondary/70" />
-                      Thermal inversion lifts between 1:30 PM &amp; 5:00 PM
-                    </span>
+
+                    {selectedForecast && (
+                      <div className="px-space-md py-2 rounded-xl bg-surface-container-low flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+                        <span>
+                          <strong className="text-primary">{selectedForecast.time}</strong> ·{' '}
+                          {selectedForecast.pm25} µg/m³ PM2.5 ·{' '}
+                          {selectedForecast.aqi}{' '}
+                          {selectedForecast.indexSystem === 'european_aqi'
+                            ? 'EAQI'
+                            : selectedForecast.indexSystem === 'us_aqi'
+                            ? 'US AQI (Model)'
+                            : 'Sample AQI'}{' '}
+                          ·{' '}
+                          <span className="capitalize font-medium text-secondary">
+                            {selectedForecast.classification}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => navigate('routine-radar')}
+                          className="font-label-sm text-label-sm text-secondary hover:underline"
+                        >
+                          Adjust Routine →
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Legend & Model Tag */}
+                    <div className="flex items-center justify-between flex-wrap gap-2 text-on-surface-variant font-label-sm text-label-sm pt-space-xs">
+                      <div className="flex items-center gap-space-md">
+                        {!isLive && (
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-primary-container" />
+                            Measured Readings (Sample)
+                          </span>
+                        )}
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-secondary" />
+                          {isLive
+                            ? 'Open-Meteo Model Forecast (Not Indian NAQI)'
+                            : 'Atmospheric Forecast Model'}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </section>
 
-              {/* Last 24 Hours AQI Trend (D3) */}
+              {/* Last 24 Hours Trend (D3) */}
               <section className="p-space-lg rounded-2xl bg-surface-container-lowest shadow-sm">
-                <AqiTrendChart data={aqiTrend24h} stationName={station.stationName} />
+                <AqiTrendChart
+                  data={aqiTrend24h}
+                  stationName={
+                    isLive
+                      ? liveEnv?.locationLabel || household.location
+                      : station.stationName
+                  }
+                  emptyMessage={
+                    isLive && envStatus === 'error'
+                      ? 'Backend unavailable — 24h forecast trajectory cannot be loaded.'
+                      : undefined
+                  }
+                />
               </section>
 
-              {/* Your Family's 3 Priorities */}
+              {/* Your Family's Priorities (Deterministic Recommendations) */}
               <section className="flex flex-col gap-space-md">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex flex-col">
                     <h2 className="font-headline-md text-headline-md text-primary">
-                      Your Family&apos;s 3 Priorities
+                      {isLive ? 'Personalized Clean-Air Actions' : "Your Family's 3 Priorities"}
                     </h2>
                     <span className="font-body-sm text-body-sm text-on-surface-variant">
-                      Synthesized from home sensors, outdoor air telemetry &amp; calendar
+                      {isLive
+                        ? `Deterministic rules (${liveRecommendations?.ruleCatalogueVersion ?? 'v1'}) grounded in verified outdoor, forecast & household inputs`
+                        : 'Synthesized from home sensors, outdoor air telemetry & calendar (Sample)'}
                     </span>
                   </div>
                   <span className="px-space-sm py-1 rounded-full bg-surface-container font-label-sm text-label-sm text-on-surface-variant font-medium">
-                    Auto-tuned at 8:00 AM
+                    {isLive
+                      ? `${activeRecommendations.length} rule${activeRecommendations.length === 1 ? '' : 's'}`
+                      : 'Sample Priorities'}
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-space-sm">
-                  {INITIAL_PRIORITIES.map((item) => {
-                    const isDone =
-                      item.actionType === 'purifier-boost'
-                        ? purifierBoosted
-                        : completedPriorityIds.includes(item.id);
-                    const iconBoxClasses =
-                      item.tone === 'tertiary'
-                        ? 'bg-tertiary-fixed/30 text-tertiary'
-                        : item.tone === 'secondary'
-                        ? 'bg-secondary-container text-on-secondary-fixed-variant'
-                        : 'bg-surface-container text-on-surface-variant';
-                    const categoryColor =
-                      item.tone === 'tertiary'
-                        ? 'text-tertiary-container'
-                        : item.tone === 'secondary'
-                        ? 'text-secondary'
-                        : 'text-on-surface-variant';
-
-                    return (
-                      <article
-                        key={item.id}
-                        className="relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-md p-space-md rounded-2xl bg-surface-container-lowest shadow-sm hover:shadow-md transition-shadow"
+                {isLive ? (
+                  recStatus === 'error' ? (
+                    <div className="rounded-2xl bg-error-container/60 text-on-error-container p-space-md flex items-center justify-between gap-space-md">
+                      <span className="font-body-sm text-body-sm">
+                        {recError || 'Unable to compute deterministic recommendations.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void refreshRecommendations()}
+                        className="px-space-md py-1.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm shrink-0"
                       >
-                        <div className="absolute right-0 top-0 w-32 h-full pointer-events-none z-0 opacity-10 flex items-center justify-end pr-2 text-secondary">
-                          <LeafWatermark className="w-24 h-24" />
-                        </div>
-                        <div className="relative z-10 flex items-start gap-space-md">
-                          <div
-                            className={`relative w-12 h-12 rounded-xl flex items-center justify-center shrink-0 overflow-hidden ${iconBoxClasses}`}
+                        Retry
+                      </button>
+                    </div>
+                  ) : recStatus === 'loading' && !liveRecommendations ? (
+                    <div className="rounded-2xl bg-surface-container-lowest p-space-lg shadow-sm font-body-sm text-body-sm text-on-surface-variant">
+                      Evaluating deterministic household rules...
+                    </div>
+                  ) : activeRecommendations.length === 0 ? (
+                    <div className="rounded-2xl bg-surface-container-lowest p-space-lg shadow-sm font-body-sm text-body-sm text-on-surface-variant">
+                      {liveRecommendations?.emptyReason ||
+                        'No specific actions triggered for the current conditions and household profile.'}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-space-sm">
+                      {activeRecommendations.slice(0, 5).map((rec) => {
+                        const isDone = completedPriorityIds.includes(rec.id);
+                        const isExpanded = expandedRecId === rec.id;
+                        const isExposure = rec.goal_type === 'exposure_protection';
+                        return (
+                          <article
+                            key={rec.id}
+                            className="relative overflow-hidden flex flex-col gap-space-sm p-space-md rounded-2xl bg-surface-container-lowest shadow-sm hover:shadow-md transition-shadow"
                           >
-                            <LeafWatermark className="absolute -bottom-1 -right-1 w-6 h-6 text-secondary/35" />
-                            <MaterialIcon name={item.iconName} className="text-2xl relative z-10" />
-                          </div>
-                          <div className="flex flex-col gap-space-xs">
-                            <div className="flex items-center gap-space-xs">
-                              <span
-                                className={`font-label-sm text-label-sm uppercase tracking-wider font-bold ${categoryColor}`}
-                              >
-                                {item.category}
-                              </span>
-                              <span className="text-outline font-label-sm text-label-sm">
-                                · {item.priorityNumber}
-                              </span>
+                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-md">
+                              <div className="flex items-start gap-space-md">
+                                <div
+                                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                                    isExposure
+                                      ? 'bg-secondary-container text-on-secondary-fixed-variant'
+                                      : 'bg-tertiary-fixed/40 text-on-tertiary-fixed-variant'
+                                  }`}
+                                >
+                                  <MaterialIcon
+                                    name={isExposure ? 'shield' : 'eco'}
+                                    className="text-xl"
+                                  />
+                                </div>
+                                <div className="flex flex-col gap-1">
+                                  <div className="flex items-center gap-space-xs flex-wrap">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full font-label-sm text-[10px] uppercase font-bold ${
+                                        isExposure
+                                          ? 'bg-secondary-container text-on-secondary-fixed-variant'
+                                          : 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
+                                      }`}
+                                    >
+                                      {isExposure ? 'Exposure Protection' : 'Emissions Reduction'}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-[10px] uppercase">
+                                      {rec.priority} · {rec.confidence} confidence
+                                    </span>
+                                    <span className="font-label-sm text-[11px] text-outline">
+                                      #{rec.priority_order} · {rec.id}
+                                    </span>
+                                  </div>
+                                  <h3 className="font-headline-sm text-headline-sm text-primary">
+                                    {rec.title}
+                                  </h3>
+                                  <p className="font-body-sm text-body-sm text-on-surface-variant max-w-xl">
+                                    {rec.description}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedRecId((prev) => (prev === rec.id ? null : rec.id))
+                                  }
+                                  className="px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm hover:text-primary"
+                                >
+                                  {isExpanded ? 'Hide Evidence' : 'Evidence'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    togglePriorityAction(rec.id, `${rec.title} marked done`)
+                                  }
+                                  className={`flex items-center gap-1.5 px-space-md py-1.5 rounded-full font-label-md text-label-md font-semibold transition-all ${
+                                    isDone
+                                      ? 'bg-secondary-container text-on-secondary-fixed-variant'
+                                      : 'bg-primary-container text-on-primary hover:bg-primary'
+                                  }`}
+                                >
+                                  <MaterialIcon
+                                    name={isDone ? 'check_circle' : 'task_alt'}
+                                    className="text-base"
+                                  />
+                                  <span>{isDone ? 'Done' : 'Mark Done'}</span>
+                                </button>
+                              </div>
                             </div>
-                            <h3 className="font-headline-sm text-headline-sm text-primary">
-                              {item.title}
-                            </h3>
-                            <p className="font-body-sm text-body-sm text-on-surface-variant max-w-xl">
-                              {item.description}
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handlePriorityClick(item.id)}
-                          className={`relative z-10 flex items-center gap-space-xs px-space-md py-space-sm rounded-full font-label-md text-label-md font-semibold whitespace-nowrap self-stretch sm:self-auto justify-center transition-all ${
-                            isDone
-                              ? 'bg-secondary-container text-on-secondary-fixed-variant'
-                              : item.actionType === 'purifier-boost'
-                              ? 'bg-primary-container text-on-primary hover:bg-primary shadow-sm'
-                              : 'bg-surface-container-high text-primary hover:bg-surface-container-highest'
-                          }`}
+
+                            {isExpanded && (
+                              <div className="mt-1 p-space-sm rounded-xl bg-surface-container-low flex flex-col gap-1.5 text-on-surface-variant font-body-sm text-body-sm">
+                                <div>
+                                  <strong className="text-primary">Why:</strong> {rec.reason}
+                                </div>
+                                {rec.supporting_evidence.length > 0 && (
+                                  <div>
+                                    <strong className="text-primary">Evidence:</strong>{' '}
+                                    {rec.supporting_evidence
+                                      .map((ev) => `[${ev.classification}] ${ev.summary}`)
+                                      .join(' · ')}
+                                  </div>
+                                )}
+                                {rec.limitations.length > 0 && (
+                                  <div>
+                                    <strong className="text-primary">Limitations:</strong>{' '}
+                                    {rec.limitations.join(' ')}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                      {liveRecommendations && liveRecommendations.safetyDisclaimers.length > 0 && (
+                        <p className="font-label-sm text-label-sm text-on-surface-variant px-1">
+                          {liveRecommendations.safetyDisclaimers[0]}
+                        </p>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  <div className="flex flex-col gap-space-sm">
+                    {INITIAL_PRIORITIES.map((item) => {
+                      const isDone =
+                        item.actionType === 'purifier-boost'
+                          ? purifierBoosted
+                          : completedPriorityIds.includes(item.id);
+                      const iconBoxClasses =
+                        item.tone === 'tertiary'
+                          ? 'bg-tertiary-fixed/30 text-tertiary'
+                          : item.tone === 'secondary'
+                          ? 'bg-secondary-container text-on-secondary-fixed-variant'
+                          : 'bg-surface-container text-on-surface-variant';
+                      const categoryColor =
+                        item.tone === 'tertiary'
+                          ? 'text-tertiary-container'
+                          : item.tone === 'secondary'
+                          ? 'text-secondary'
+                          : 'text-on-surface-variant';
+
+                      return (
+                        <article
+                          key={item.id}
+                          className="relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-md p-space-md rounded-2xl bg-surface-container-lowest shadow-sm hover:shadow-md transition-shadow"
                         >
-                          <MaterialIcon
-                            name={
+                          <div className="absolute right-0 top-0 w-32 h-full pointer-events-none z-0 opacity-10 flex items-center justify-end pr-2 text-secondary">
+                            <LeafWatermark className="w-24 h-24" />
+                          </div>
+                          <div className="relative z-10 flex items-start gap-space-md">
+                            <div
+                              className={`relative w-12 h-12 rounded-xl flex items-center justify-center shrink-0 overflow-hidden ${iconBoxClasses}`}
+                            >
+                              <LeafWatermark className="absolute -bottom-1 -right-1 w-6 h-6 text-secondary/35" />
+                              <MaterialIcon name={item.iconName} className="text-2xl relative z-10" />
+                            </div>
+                            <div className="flex flex-col gap-space-xs">
+                              <div className="flex items-center gap-space-xs">
+                                <span
+                                  className={`font-label-sm text-label-sm uppercase tracking-wider font-bold ${categoryColor}`}
+                                >
+                                  {item.category}
+                                </span>
+                                <span className="text-outline font-label-sm text-label-sm">
+                                  · {item.priorityNumber}
+                                </span>
+                              </div>
+                              <h3 className="font-headline-sm text-headline-sm text-primary">
+                                {item.title}
+                              </h3>
+                              <p className="font-body-sm text-body-sm text-on-surface-variant max-w-xl">
+                                {item.description}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDemoPriorityClick(item.id)}
+                            className={`relative z-10 flex items-center gap-space-xs px-space-md py-space-sm rounded-full font-label-md text-label-md font-semibold whitespace-nowrap self-stretch sm:self-auto justify-center transition-all ${
                               isDone
-                                ? 'check_circle'
+                                ? 'bg-secondary-container text-on-secondary-fixed-variant'
                                 : item.actionType === 'purifier-boost'
-                                ? 'mode_fan'
-                                : item.actionType === 'route-view'
-                                ? 'alt_route'
-                                : 'alarm'
-                            }
-                            className="text-base"
-                          />
-                          <span>{isDone ? item.completedLabel : item.actionLabel}</span>
-                        </button>
-                      </article>
-                    );
-                  })}
-                </div>
+                                ? 'bg-primary-container text-on-primary hover:bg-primary shadow-sm'
+                                : 'bg-surface-container-high text-primary hover:bg-surface-container-highest'
+                            }`}
+                          >
+                            <MaterialIcon
+                              name={
+                                isDone
+                                  ? 'check_circle'
+                                  : item.actionType === 'purifier-boost'
+                                  ? 'mode_fan'
+                                  : item.actionType === 'route-view'
+                                  ? 'alt_route'
+                                  : 'alarm'
+                              }
+                              className="text-base"
+                            />
+                            <span>{isDone ? item.completedLabel : item.actionLabel}</span>
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
 
               {/* Ask Aira Conversational Assistant Card */}
@@ -640,16 +1167,16 @@ export const TodayPage: React.FC = () => {
                     </div>
                   </div>
                   <span className="px-space-xs py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">
-                    Active AI
+                    {isLive ? 'Grounded AI' : 'Demo AI'}
                   </span>
                 </div>
 
                 {/* Suggested Prompt Chips */}
                 <div className="flex flex-wrap gap-space-xs">
                   {[
-                    'Is it safe for Kabir to play soccer at 4 PM?',
-                    "Why is PM2.5 elevated when it's sunny outside?",
-                    'How long should our bedroom HEPA filter run today?',
+                    'Is it safe to exercise outdoors this afternoon?',
+                    'How should we ventilate our home today?',
+                    'What should our household prioritize today?',
                   ].map((prompt) => (
                     <button
                       key={prompt}
@@ -671,7 +1198,7 @@ export const TodayPage: React.FC = () => {
                     placeholder={
                       voiceActive
                         ? 'Listening... speak or type your question'
-                        : 'Ask Aira about recipes, travel routes, mask recommendations...'
+                        : 'Ask Aira about outdoor windows, indoor rooms, or routines...'
                     }
                     type="text"
                   />
@@ -682,7 +1209,7 @@ export const TodayPage: React.FC = () => {
                         setVoiceActive((prev) => !prev);
                         showToast(
                           !voiceActive
-                            ? 'Voice input ready (type or tap a prompt)'
+                            ? 'Voice input ready in Ask Aira'
                             : 'Voice input paused'
                         );
                       }}
@@ -723,103 +1250,86 @@ export const TodayPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-space-sm">
-                  {household.members.map((member) => {
-                    const avatarClass =
-                      member.accentTone === 'error'
-                        ? 'bg-error-container text-on-error-container'
-                        : member.accentTone === 'tertiary'
-                        ? 'bg-tertiary-fixed text-tertiary'
-                        : 'bg-secondary-container text-on-secondary-fixed-variant';
-                    const conditionTextClass =
-                      member.accentTone === 'error'
-                        ? 'text-error'
-                        : member.accentTone === 'secondary'
-                        ? 'text-secondary'
-                        : 'text-on-surface-variant';
-                    const badgeClasses =
-                      member.sensitivityLevel === 'High Sensitivity'
-                        ? 'bg-error-container text-on-error-container'
-                        : 'bg-surface-container-high text-on-surface-variant';
+                {household.members.length === 0 ? (
+                  <div className="p-space-md rounded-xl bg-surface-container-low flex flex-col gap-space-sm">
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      No household members added yet. Add member sensitivities in Settings or Onboarding to tailor alerts.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => navigate('settings-profile')}
+                      className="self-start px-space-md py-1.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold"
+                    >
+                      Configure Household
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-space-sm">
+                    {household.members.map((member) => {
+                      const avatarClass =
+                        member.accentTone === 'error'
+                          ? 'bg-error-container text-on-error-container'
+                          : member.accentTone === 'tertiary'
+                          ? 'bg-tertiary-fixed text-tertiary'
+                          : 'bg-secondary-container text-on-secondary-fixed-variant';
+                      const conditionTextClass =
+                        member.accentTone === 'error'
+                          ? 'text-error'
+                          : member.accentTone === 'secondary'
+                          ? 'text-secondary'
+                          : 'text-on-surface-variant';
+                      const badgeClasses =
+                        member.sensitivityLevel === 'High Sensitivity'
+                          ? 'bg-error-container text-on-error-container'
+                          : 'bg-surface-container-high text-on-surface-variant';
 
-                    return (
-                      <div
-                        key={member.id}
-                        className="relative overflow-hidden p-space-sm rounded-xl bg-surface-container-low flex flex-col gap-space-xs"
-                      >
-                        <div className="absolute right-0 top-0 w-24 h-full pointer-events-none z-0 opacity-10 flex items-center justify-end pr-2 text-secondary">
-                          <LeafWatermark className="w-16 h-16" />
-                        </div>
-                        <div className="relative z-10 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-space-xs min-w-0">
-                            <div
-                              className={`relative w-7 h-7 rounded-full font-label-sm text-label-sm font-bold flex items-center justify-center shrink-0 ${avatarClass}`}
-                            >
-                              <LeafWatermark className="absolute -bottom-1 -right-1 w-3.5 h-3.5 text-secondary/35" />
-                              <span className="relative z-10">{member.initial}</span>
-                            </div>
-                            <div className="flex flex-col min-w-0">
-                              <span className="font-body-sm text-body-sm font-semibold text-on-surface truncate">
-                                {member.name}
-                              </span>
-                              <span
-                                className={`font-label-sm text-label-sm font-medium ${conditionTextClass}`}
+                      return (
+                        <div
+                          key={member.id}
+                          className="relative overflow-hidden p-space-sm rounded-xl bg-surface-container-low flex flex-col gap-space-xs"
+                        >
+                          <div className="absolute right-0 top-0 w-24 h-full pointer-events-none z-0 opacity-10 flex items-center justify-end pr-2 text-secondary">
+                            <LeafWatermark className="w-16 h-16" />
+                          </div>
+                          <div className="relative z-10 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-space-xs min-w-0">
+                              <div
+                                className={`relative w-7 h-7 rounded-full font-label-sm text-label-sm font-bold flex items-center justify-center shrink-0 ${avatarClass}`}
                               >
-                                {member.conditionLabel}
+                                <LeafWatermark className="absolute -bottom-1 -right-1 w-3.5 h-3.5 text-secondary/35" />
+                                <span className="relative z-10">{member.initial}</span>
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-body-sm text-body-sm font-semibold text-on-surface truncate">
+                                  {member.name}
+                                </span>
+                                <span
+                                  className={`font-label-sm text-label-sm font-medium ${conditionTextClass}`}
+                                >
+                                  {member.conditionLabel}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <MaterialIcon name="eco" className="text-xs text-secondary/70" />
+                              <span
+                                className={`px-space-xs py-0.5 rounded-full font-label-sm text-[10px] font-semibold uppercase ${badgeClasses}`}
+                              >
+                                {member.sensitivityLevel}
                               </span>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <MaterialIcon name="eco" className="text-xs text-secondary/70" />
-                            <span
-                              className={`px-space-xs py-0.5 rounded-full font-label-sm text-[10px] font-semibold uppercase ${badgeClasses}`}
-                            >
-                              {member.sensitivityLevel}
-                            </span>
-                          </div>
+                          <p className="relative z-10 font-body-sm text-body-sm text-on-surface-variant pl-9">
+                            {member.dailyGuidance}
+                          </p>
                         </div>
-                        <p className="relative z-10 font-body-sm text-body-sm text-on-surface-variant pl-9">
-                          {member.dailyGuidance}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {/* Next Scheduled Activity Exposure Preview */}
-              <div className="p-space-lg rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col gap-space-md">
-                <div className="flex items-center justify-between">
-                  <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">
-                    Calendar Sync
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-label-sm text-label-sm text-secondary font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
-                    Routine Watch
-                  </span>
-                </div>
-                <div className="flex flex-col gap-space-xs">
-                  <div className="flex items-center gap-space-xs text-primary">
-                    <MaterialIcon name="directions_bus" className="text-lg" />
-                    <h4 className="font-headline-sm text-headline-sm">
-                      10:30 AM · Kabir&apos;s School Bus Arrival
-                    </h4>
-                  </div>
-                  <div className="flex items-center gap-space-sm pt-space-xs flex-wrap">
-                    <div className="px-space-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm font-semibold">
-                      152 AQI · Forecast
-                    </div>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Outdoor Bus Stop Stand
-                    </span>
-                  </div>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant pt-1">
-                    Ensure Kabir has his junior N95 mask equipped for the 15-minute wait along the main arterial corridor.
-                  </p>
-                </div>
-              </div>
-
-              {/* Weekly Clean Air Impact Receipt Card */}
+              {/* Impact Receipts Shortcut Card */}
               <div className="p-space-lg rounded-2xl bg-surface-container-low shadow-sm flex flex-col gap-space-md relative overflow-hidden">
                 <div className="absolute right-0 top-0 w-32 h-full pointer-events-none z-0 opacity-10 flex items-center justify-end pr-2 text-secondary">
                   <LeafWatermark className="w-24 h-24" />
@@ -828,57 +1338,36 @@ export const TodayPage: React.FC = () => {
                   <div className="flex items-center gap-space-xs">
                     <MaterialIcon name="shield_with_heart" className="text-secondary text-xl" />
                     <h3 className="font-headline-sm text-headline-sm text-primary">
-                      Weekly Domestic Defense
+                      {isLive ? 'Clean-Air Action Log' : 'Weekly Domestic Defense'}
                     </h3>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <MaterialIcon name="eco" className="text-xs text-secondary/70" />
-                    <span className="px-space-xs py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">
-                      7 Days
-                    </span>
-                  </div>
+                  <span className="px-space-xs py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">
+                    {isLive ? 'Receipts' : '7 Days · Sample'}
+                  </span>
                 </div>
 
-                <div className="relative z-10 flex flex-col gap-space-sm">
-                  <div className="p-space-md rounded-xl bg-surface-container-lowest flex flex-col">
-                    <div className="flex items-center justify-between">
-                      <span className="font-stat-display text-stat-display text-secondary leading-tight font-bold tabular-nums">
-                        42 hrs
-                      </span>
-                      <span className="px-space-xs py-0.5 rounded-full bg-secondary-fixed/40 text-on-secondary-fixed-variant font-label-sm text-[10px] font-semibold uppercase flex items-center gap-0.5">
-                        <MaterialIcon name="nest_eco_leaf" className="text-xs" />
-                        Pure
-                      </span>
-                    </div>
-                    <span className="font-body-sm text-body-sm text-on-surface-variant">
-                      HEPA-filtered air maintained inside living quarters (Est.)
-                    </span>
-                  </div>
-                  <div className="p-space-md rounded-xl bg-surface-container-lowest flex flex-col">
-                    <div className="flex items-center justify-between">
-                      <span className="font-headline-lg text-headline-lg text-primary font-bold tabular-nums">
-                        18.4 mg
-                      </span>
-                      <span className="px-space-xs py-0.5 rounded-full bg-secondary-fixed/40 text-on-secondary-fixed-variant font-label-sm text-[10px] font-semibold uppercase flex items-center gap-0.5">
-                        <MaterialIcon name="air" className="text-xs" />
-                        Filtered
+                {isLive ? (
+                  <p className="relative z-10 font-body-sm text-body-sm text-on-surface-variant">
+                    Review your action completion log and transparent estimation assumptions in Impact Receipts.
+                  </p>
+                ) : (
+                  <div className="relative z-10 flex flex-col gap-space-sm">
+                    <div className="p-space-md rounded-xl bg-surface-container-lowest flex flex-col">
+                      <div className="flex items-center justify-between">
+                        <span className="font-stat-display text-stat-display text-secondary leading-tight font-bold tabular-nums">
+                          42 hrs
+                        </span>
+                        <span className="px-space-xs py-0.5 rounded-full bg-secondary-fixed/40 text-on-secondary-fixed-variant font-label-sm text-[10px] font-semibold uppercase flex items-center gap-0.5">
+                          <MaterialIcon name="nest_eco_leaf" className="text-xs" />
+                          Sample
+                        </span>
+                      </div>
+                      <span className="font-body-sm text-body-sm text-on-surface-variant">
+                        HEPA-filtered air maintained inside living quarters (Sample Est.)
                       </span>
                     </div>
-                    <span className="font-body-sm text-body-sm text-on-surface-variant">
-                      Estimated PM2.5 lung intake avoided across {household.members.length} members
-                    </span>
                   </div>
-                </div>
-
-                <div className="flex flex-col gap-space-xs pt-space-xs relative z-10">
-                  <div className="flex items-center justify-between font-label-sm text-label-sm">
-                    <span className="text-on-surface-variant">Clean Air Goal (50 hrs)</span>
-                    <span className="font-semibold text-secondary">84% Achieved</span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-surface-container-highest overflow-hidden">
-                    <div className="h-full bg-secondary rounded-full" style={{ width: '84%' }} />
-                  </div>
-                </div>
+                )}
 
                 <button
                   type="button"
@@ -913,14 +1402,24 @@ export const TodayPage: React.FC = () => {
                   <div className="flex flex-col">
                     <div className="flex items-center gap-1">
                       <span className="font-body-sm text-body-sm font-semibold text-on-surface">
-                        Living Room Sanctuary
+                        {isLive
+                          ? latestIndoorObs
+                            ? latestIndoorObs.name
+                            : 'Indoor Air Coach'
+                          : 'Living Room Sanctuary'}
                       </span>
                       <MaterialIcon name="nest_eco_leaf" className="text-xs text-secondary" />
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
                       <span className="font-label-sm text-label-sm text-secondary font-medium">
-                        {livingDisplayAqi} AQI · {purifierBoosted ? 'Boost Active' : 'Clean Haven Active'}
+                        {isLive
+                          ? latestIndoorObs
+                            ? latestIndoorObs.pm25 !== null
+                              ? `${latestIndoorObs.pm25} µg/m³ PM2.5 · ${latestIndoorObs.classification}`
+                              : latestIndoorObs.statusLabel
+                            : 'No indoor readings logged'
+                          : `${livingDisplayAqi} AQI · ${purifierBoosted ? 'Boost Active' : 'Sample Eco Active'}`}
                       </span>
                     </div>
                   </div>
@@ -934,25 +1433,63 @@ export const TodayPage: React.FC = () => {
 
       {/* ==================== MOBILE TODAY SCREEN (< lg) ==================== */}
       <div className="lg:hidden flex flex-col w-full pb-8 px-4 gap-4 max-w-md mx-auto">
+        {isLive && envStatus === 'error' && envError && (
+          <div className="rounded-xl bg-error-container/80 text-on-error-container p-4 flex flex-col gap-2">
+            <div className="font-label-md text-label-md font-bold">
+              Live Backend Unavailable
+            </div>
+            <p className="font-body-sm text-body-sm">{envError.message}</p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void refreshLiveEnvironmental()}
+                className="px-3 py-1.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => setDataMode('demo')}
+                className="px-3 py-1.5 rounded-full bg-surface-container-lowest text-primary font-label-sm text-label-sm"
+              >
+                Switch to Demo
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Atmospheric Health & City Pulse */}
         <section className="flex flex-col gap-2 pt-2">
           <div className="bg-surface-container-low rounded-xl p-4 shadow-sm relative overflow-hidden">
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-col">
                 <span className="font-label-sm text-label-sm text-secondary tracking-wider uppercase">
-                  Atmospheric Context · Demo Feed
+                  {isLive ? 'Live Atmospheric Context' : 'Atmospheric Context · Demo Feed'}
                 </span>
                 <h2 className="font-headline-sm text-headline-sm text-primary tracking-tight mt-0.5">
-                  {station.city}
+                  {isLive ? liveEnv?.locationLabel || household.location : station.city}
                 </h2>
               </div>
               <div className="flex items-center gap-1.5 px-3 py-1 bg-surface-container-high rounded-full shrink-0">
                 <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
                 <span className="font-label-md text-label-md text-on-surface tabular-nums">
-                  AQI {station.aqi} · {station.aqiCategory}
+                  {isLive
+                    ? naqiValid
+                      ? `NAQI ${liveEnv?.indianNaqi.aqi} · ${liveEnv?.indianNaqi.category}`
+                      : liveEnv?.indianNaqi.status === 'insufficient_data'
+                      ? 'NAQI: Insufficient 16h Data'
+                      : 'NAQI Unavailable'
+                    : `AQI ${station.aqi} · ${station.aqiCategory}`}
                 </span>
               </div>
             </div>
+            {isLive && liveEnv && !naqiValid && (
+              <p className="font-body-sm text-body-sm text-on-surface-variant mt-2">
+                {liveEnv.forecastContext.pm25 != null
+                  ? `Open-Meteo forecast PM2.5 (not Indian NAQI): ${Math.round(liveEnv.forecastContext.pm25 * 10) / 10} µg/m³`
+                  : liveEnv.indianNaqi.reason}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => navigate('routine-radar')}
@@ -964,125 +1501,123 @@ export const TodayPage: React.FC = () => {
               <div className="flex flex-col min-w-0 flex-1">
                 <div className="flex items-center justify-between">
                   <span className="font-label-md text-label-md text-primary font-semibold">
-                    Cleanest Window Today
+                    {isLive ? 'Forecast Dispersion Window' : 'Cleanest Window Today'}
                   </span>
                   <span className="font-label-sm text-label-sm text-secondary font-bold">
-                    14:00 – 16:00
+                    {isLive && optimalPoint ? optimalPoint.time : '14:00 – 16:00'}
                   </span>
                 </div>
                 <p className="font-body-sm text-body-sm text-on-surface-variant truncate">
-                  Thermal lift drops PM2.5 to ~44. Peak smog expected at 20:30.
+                  {isLive && optimalPoint
+                    ? `Lowest forecast PM2.5 ~${optimalPoint.pm25} µg/m³ (Not Indian NAQI)`
+                    : 'Thermal lift drops PM2.5 to ~44. Peak smog expected at 20:30.'}
                 </p>
               </div>
             </button>
           </div>
         </section>
 
-        {/* Last 24 Hours AQI Trend (D3 Mobile) */}
+        {/* Last 24 Hours Trend (D3 Mobile) */}
         <section className="p-4 rounded-2xl bg-surface-container-lowest shadow-sm">
-          <AqiTrendChart data={aqiTrend24h} stationName={station.neighbourhood} compact />
+          <AqiTrendChart
+            data={aqiTrend24h}
+            stationName={
+              isLive ? liveEnv?.locationLabel || household.location : station.neighbourhood
+            }
+            compact
+          />
         </section>
 
-        {/* Living Room Sanctuary Hero Card */}
-        <section className="relative bg-primary-container text-on-primary rounded-2xl p-5 shadow-md overflow-hidden">
-          <svg
-            className="absolute -right-6 -bottom-8 w-44 h-44 text-on-primary-container/10 pointer-events-none"
-            fill="currentColor"
-            viewBox="0 0 120 120"
-            aria-hidden="true"
-          >
-            <path d="M60 10C40 30 20 60 20 85C20 105 35 115 60 115C85 115 100 105 100 85C100 60 80 30 60 10ZM60 105C45 105 32 95 32 82C32 65 48 40 60 25C72 40 88 65 88 82C88 95 75 105 60 105Z" />
-            <path d="M57 35C57 35 48 55 48 70C48 78 52 85 57 88V35Z" opacity="0.3" />
-          </svg>
-          <div className="relative z-10 flex flex-col gap-4">
+        {/* Indoor Room Card (Live logged vs Demo simulation) */}
+        {isLive ? (
+          <section className="rounded-2xl bg-primary-container text-on-primary p-5 shadow-md flex flex-col gap-3">
             <div className="flex items-center justify-between">
+              <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary-fixed">
+                Indoor Observations
+              </span>
               <button
                 type="button"
-                onClick={() => setMobileRoomIdx((prev) => (prev + 1) % MOBILE_ROOMS.length)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/40 hover:bg-primary/60 transition-colors rounded-full text-primary-fixed"
+                onClick={() => navigate('indoor-air-coach')}
+                className="font-label-sm text-label-sm underline text-primary-fixed"
               >
-                <MaterialIcon name="meeting_room" className="text-[16px]" />
-                <span className="font-label-md text-label-md font-medium">
-                  {currentMobileRoom.name}
-                </span>
-                <MaterialIcon name="expand_more" className="text-[16px]" />
-              </button>
-              <button
-                type="button"
-                onClick={togglePurifierBoost}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary text-primary-fixed"
-              >
-                <MaterialIcon name="eco" className="text-[14px]" />
-                <span className="font-label-sm text-label-sm font-medium">
-                  {purifierBoosted && mobileRoomIdx === 0 ? 'Boost Active' : currentMobileRoom.mode}
-                </span>
+                Log Room Reading
               </button>
             </div>
-
-            <div className="flex items-baseline justify-between mt-1">
-              <div>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-display-lg-mobile text-display-lg-mobile font-bold tracking-tight text-white tabular-nums">
-                    {mobileRoomIdx === 0 && purifierBoosted ? 18 : currentMobileRoom.aqi}
-                  </span>
-                  <span className="font-headline-sm text-headline-sm text-secondary-container">
-                    AQI
-                  </span>
+            {latestIndoorObs ? (
+              <div className="flex items-baseline justify-between">
+                <div>
+                  <div className="font-headline-sm text-headline-sm text-white">
+                    {latestIndoorObs.name}
+                  </div>
+                  <div className="font-body-sm text-body-sm text-primary-fixed-dim">
+                    {latestIndoorObs.freshnessLabel}
+                  </div>
                 </div>
-                <p className="font-label-md text-label-md text-primary-fixed-dim">
-                  Clean air cocoon active · Sample telemetry
-                </p>
-              </div>
-              <div className="flex flex-col items-end gap-1">
-                <span className="flex items-center gap-1 font-label-sm text-label-sm text-secondary-container">
-                  <span className="w-2 h-2 rounded-full bg-secondary-fixed animate-ping" />
-                  Filtering at {currentMobileRoom.efficiency}%
-                </span>
-                <span className="font-label-sm text-label-sm text-on-primary-container">
-                  Next boost: 18:30
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-on-primary-container/15">
-              <div className="flex flex-col">
-                <span className="font-label-sm text-label-sm text-on-primary-container">PM2.5</span>
-                <span className="font-headline-sm text-headline-sm text-white tabular-nums">
-                  {currentMobileRoom.pm25}{' '}
-                  <span className="font-label-sm text-label-sm font-normal text-primary-fixed-dim">
+                <div className="text-right">
+                  <span className="font-display-lg-mobile text-display-lg-mobile font-bold text-white tabular-nums">
+                    {latestIndoorObs.pm25 ?? '--'}
+                  </span>
+                  <span className="font-label-sm text-label-sm text-secondary-container ml-1">
                     µg/m³
                   </span>
-                </span>
+                </div>
               </div>
-              <div className="flex flex-col">
-                <span className="font-label-sm text-label-sm text-on-primary-container">
-                  Humidity
-                </span>
-                <span className="font-headline-sm text-headline-sm text-white tabular-nums">
-                  {currentMobileRoom.humidity}
-                  <span className="font-label-sm text-label-sm font-normal text-primary-fixed-dim">
-                    %
+            ) : (
+              <p className="font-body-sm text-body-sm text-primary-fixed-dim">
+                No room readings logged yet. Record measured or estimated indoor PM2.5 in Indoor Air Coach.
+              </p>
+            )}
+          </section>
+        ) : (
+          <section className="relative bg-primary-container text-on-primary rounded-2xl p-5 shadow-md overflow-hidden">
+            <div className="relative z-10 flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setMobileRoomIdx((prev) => (prev + 1) % MOBILE_DEMO_ROOMS.length)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/40 hover:bg-primary/60 transition-colors rounded-full text-primary-fixed"
+                >
+                  <MaterialIcon name="meeting_room" className="text-[16px]" />
+                  <span className="font-label-md text-label-md font-medium">
+                    {currentMobileRoom.name}
                   </span>
-                </span>
+                  <MaterialIcon name="expand_more" className="text-[16px]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={togglePurifierBoost}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary text-primary-fixed"
+                >
+                  <MaterialIcon name="eco" className="text-[14px]" />
+                  <span className="font-label-sm text-label-sm font-medium">
+                    {purifierBoosted && mobileRoomIdx === 0 ? 'Boost Active' : currentMobileRoom.mode}
+                  </span>
+                </button>
               </div>
-              <div className="flex flex-col">
-                <span className="font-label-sm text-label-sm text-on-primary-container">Temp</span>
-                <span className="font-headline-sm text-headline-sm text-white tabular-nums">
-                  {currentMobileRoom.tempC}
-                  <span className="font-label-sm text-label-sm font-normal text-primary-fixed-dim">
-                    °C
-                  </span>
-                </span>
+              <div className="flex items-baseline justify-between mt-1">
+                <div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-display-lg-mobile text-display-lg-mobile font-bold tracking-tight text-white tabular-nums">
+                      {mobileRoomIdx === 0 && purifierBoosted ? 18 : currentMobileRoom.aqi}
+                    </span>
+                    <span className="font-headline-sm text-headline-sm text-secondary-container">
+                      AQI
+                    </span>
+                  </div>
+                  <p className="font-label-md text-label-md text-primary-fixed-dim">
+                    Clean air cocoon active · Sample telemetry
+                  </p>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         {/* Conversational Ask Aira Inline Delight Chip */}
         <section className="flex flex-col">
           <button
             type="button"
-            onClick={() => askAiraWithPrompt('What should we do before dinner?')}
+            onClick={() => askAiraWithPrompt('What should we prioritize for our air today?')}
             className="flex items-center gap-2 p-3 bg-surface-container-low rounded-xl shadow-sm transition-all hover:bg-surface-container text-left w-full"
           >
             <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center shrink-0 text-white">
@@ -1093,7 +1628,7 @@ export const TodayPage: React.FC = () => {
                 Ask Aira
               </span>
               <span className="font-body-md text-body-md text-on-surface truncate block font-medium">
-                &ldquo;What should we do before dinner?&rdquo;
+                &ldquo;What should we prioritize for our air today?&rdquo;
               </span>
             </div>
             <div className="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center text-primary shrink-0">
@@ -1102,204 +1637,91 @@ export const TodayPage: React.FC = () => {
           </button>
         </section>
 
-        {/* Family Air Briefing */}
-        <section className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <MaterialIcon name="supervised_user_circle" className="text-secondary text-[20px]" />
-              <h3 className="font-headline-sm text-headline-sm text-primary">
-                Family Air Briefing
-              </h3>
-            </div>
-            <span className="font-label-sm text-label-sm text-on-surface-variant">
-              Household Guide
-            </span>
-          </div>
-
-          <div className="flex gap-3 overflow-x-auto pb-1 -mx-4 px-4 no-scrollbar">
-            {household.members.map((member) => (
-              <div
-                key={member.id}
-                className="shrink-0 w-64 bg-surface-container-low rounded-xl p-3.5 shadow-sm flex flex-col justify-between"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center font-bold font-headline-sm ${
-                        member.accentTone === 'tertiary'
-                          ? 'bg-tertiary-fixed text-on-tertiary-fixed'
-                          : 'bg-secondary-container text-primary'
-                      }`}
-                    >
-                      {member.initial}
-                    </div>
-                    <div>
-                      <h4 className="font-label-md text-label-md text-primary font-semibold">
-                        {member.name}
-                      </h4>
-                      <span
-                        className={`font-label-sm text-label-sm px-2 py-0.5 rounded-full inline-block mt-0.5 ${
-                          member.accentTone === 'error'
-                            ? 'text-error bg-error-container'
-                            : member.accentTone === 'tertiary'
-                            ? 'text-secondary bg-secondary-container'
-                            : 'text-on-tertiary-container bg-surface-container-high'
-                        }`}
-                      >
-                        {member.conditionLabel}
-                      </span>
-                    </div>
-                  </div>
-                  <MaterialIcon name={member.iconName} className="text-secondary text-[18px]" />
-                </div>
-                <p className="font-body-sm text-body-sm text-on-surface-variant mt-3">
-                  {member.mobileGuidance}
-                </p>
-                <div className="mt-2.5 pt-2 flex items-center justify-between text-secondary">
-                  <span className="font-label-sm text-label-sm font-semibold">
-                    {member.roomMetricLabel}
-                  </span>
-                  <MaterialIcon name="verified" className="text-[16px]" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Daily Strategic Windows */}
+        {/* Mobile Priorities */}
         <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <MaterialIcon name="task_alt" className="text-secondary text-[20px]" />
               <h3 className="font-headline-sm text-headline-sm text-primary">
-                Daily Strategic Windows
+                {isLive ? 'Recommended Actions' : 'Daily Strategic Windows'}
               </h3>
             </div>
             <span className="font-label-sm text-label-sm text-secondary font-semibold">
-              3 Recommended
+              {isLive
+                ? `${activeRecommendations.length} rules`
+                : '3 Recommended'}
             </span>
           </div>
 
-          {INITIAL_PRIORITIES.map((item) => {
-            const isDone =
-              item.actionType === 'purifier-boost'
-                ? purifierBoosted
-                : completedPriorityIds.includes(item.id);
-            const barClass =
-              item.tone === 'secondary' ? 'bg-on-tertiary-container' : 'bg-secondary';
-
-            return (
-              <div
-                key={item.id}
-                className="bg-surface-container-low rounded-xl p-4 shadow-sm flex flex-col gap-3 relative overflow-hidden"
-              >
-                <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${barClass}`} />
-                <div className="flex items-start justify-between pl-1 gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center ${
-                        item.tone === 'secondary'
-                          ? 'bg-surface-container-high text-on-tertiary-container'
-                          : 'bg-secondary-container text-secondary'
-                      }`}
-                    >
-                      <MaterialIcon name={item.iconName} className="text-[20px]" />
-                    </div>
-                    <div>
-                      <h4 className="font-label-md text-label-md text-primary font-semibold">
-                        {item.mobileTitle}
-                      </h4>
-                      <span
-                        className={`font-label-sm text-label-sm font-medium ${
-                          item.tone === 'secondary'
-                            ? 'text-on-tertiary-fixed-variant'
-                            : 'text-secondary'
-                        }`}
-                      >
-                        {item.mobileTimeWindow}
-                      </span>
-                    </div>
+          {isLive ? (
+            activeRecommendations.slice(0, 4).map((rec) => {
+              const isDone = completedPriorityIds.includes(rec.id);
+              return (
+                <div
+                  key={rec.id}
+                  className="bg-surface-container-low rounded-xl p-4 shadow-sm flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-[11px] uppercase font-semibold">
+                      {rec.goal_type === 'exposure_protection' ? 'Exposure' : 'Emissions'}
+                    </span>
+                    <span className="font-label-sm text-label-sm text-on-surface-variant capitalize">
+                      {rec.priority}
+                    </span>
                   </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full font-label-sm text-label-sm shrink-0 ${
-                      item.tone === 'secondary'
-                        ? 'bg-surface-container-high text-on-surface'
-                        : 'bg-secondary-container text-secondary'
-                    }`}
-                  >
-                    {item.mobileBadge}
-                  </span>
-                </div>
-                <p className="font-body-sm text-body-sm text-on-surface-variant pl-1">
-                  {item.mobileDescription}
-                </p>
-                <div className="flex items-center gap-2 pl-1 pt-1">
+                  <h4 className="font-label-md text-label-md text-primary font-semibold">
+                    {rec.title}
+                  </h4>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    {rec.description}
+                  </p>
                   <button
                     type="button"
-                    onClick={() => handlePriorityClick(item.id)}
-                    className={`flex-1 py-2 px-3 rounded-full font-label-md text-label-md font-semibold text-center transition-colors ${
+                    onClick={() => togglePriorityAction(rec.id, `${rec.title} marked done`)}
+                    className={`py-2 px-3 rounded-full font-label-md text-label-md font-semibold text-center ${
                       isDone
                         ? 'bg-secondary-container text-on-secondary-fixed-variant'
-                        : item.tone === 'tertiary'
-                        ? 'bg-primary text-white hover:bg-secondary'
-                        : item.tone === 'secondary'
-                        ? 'bg-secondary-container text-primary hover:bg-secondary hover:text-white'
-                        : 'bg-surface-container-highest text-primary hover:bg-surface-container-high'
+                        : 'bg-primary text-white'
+                    }`}
+                  >
+                    {isDone ? 'Done ✓' : 'Mark Done'}
+                  </button>
+                </div>
+              );
+            })
+          ) : (
+            INITIAL_PRIORITIES.map((item) => {
+              const isDone =
+                item.actionType === 'purifier-boost'
+                  ? purifierBoosted
+                  : completedPriorityIds.includes(item.id);
+              return (
+                <div
+                  key={item.id}
+                  className="bg-surface-container-low rounded-xl p-4 shadow-sm flex flex-col gap-3"
+                >
+                  <h4 className="font-label-md text-label-md text-primary font-semibold">
+                    {item.mobileTitle}
+                  </h4>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    {item.mobileDescription}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleDemoPriorityClick(item.id)}
+                    className={`py-2 px-3 rounded-full font-label-md text-label-md font-semibold text-center ${
+                      isDone
+                        ? 'bg-secondary-container text-on-secondary-fixed-variant'
+                        : 'bg-primary text-white'
                     }`}
                   >
                     {isDone ? item.completedLabel : item.mobileActionLabel}
                   </button>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </section>
-
-        {/* House Sanctuary Score Banner */}
-        <button
-          type="button"
-          onClick={() => navigate('indoor-air-coach')}
-          className="mt-2 p-4 bg-secondary-container rounded-2xl flex items-center justify-between text-left"
-        >
-          <div className="flex items-center gap-3">
-            <MaterialIcon name="spa" className="text-primary text-[28px]" />
-            <div>
-              <p className="font-label-md text-label-md text-primary font-bold">
-                House Sanctuary Score: {purifierBoosted ? '99%' : '98%'}
-              </p>
-              <p className="font-body-sm text-body-sm text-secondary">
-                All HEPA filters running efficiently · Tap for Indoor Coach
-              </p>
-            </div>
-          </div>
-          <MaterialIcon name="chevron_right" className="text-primary text-[20px]" />
-        </button>
-
-        {/* Quick Mobile Link to Neighbourhood Circle & Onboarding */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => navigate('neighbourhood-circle')}
-            className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex items-center justify-between text-left"
-          >
-            <div className="flex items-center gap-2">
-              <MaterialIcon name="nature_people" className="text-secondary text-lg" />
-              <span className="font-label-sm text-label-sm text-primary">Circle</span>
-            </div>
-            <MaterialIcon name="chevron_right" className="text-outline text-sm" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('onboarding')}
-            className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex items-center justify-between text-left"
-          >
-            <div className="flex items-center gap-2">
-              <MaterialIcon name="tune" className="text-secondary text-lg" />
-              <span className="font-label-sm text-label-sm text-primary">Setup Wizard</span>
-            </div>
-            <MaterialIcon name="chevron_right" className="text-outline text-sm" />
-          </button>
-        </div>
       </div>
 
       {/* Low-Exposure Route Modal */}
@@ -1313,7 +1735,7 @@ export const TodayPage: React.FC = () => {
           <div className="w-full max-w-md rounded-2xl bg-surface-container-lowest p-6 shadow-xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider">
-                Transit Defense · Route Brief
+                Transit Defense · Sample Route Brief
               </span>
               <button
                 type="button"
@@ -1382,19 +1804,25 @@ export const TodayPage: React.FC = () => {
               {household.householdName} · Today&apos;s Summary
             </h3>
             <div className="rounded-xl bg-surface-container-low p-4 flex flex-col gap-2 font-body-sm text-body-sm text-on-surface-variant">
-              <div className="flex justify-between">
-                <span>Station (Demo Feed)</span>
-                <strong className="text-primary">{station.aqi} AQI ({station.aqiCategory})</strong>
+              <div className="flex justify-between gap-2">
+                <span>{isLive ? 'Indian CPCB NAQI' : 'Station (Demo Feed)'}</span>
+                <strong className="text-primary text-right">
+                  {isLive
+                    ? naqiValid
+                      ? `${liveEnv?.indianNaqi.aqi} (${liveEnv?.indianNaqi.category})`
+                      : liveEnv?.indianNaqi.status ?? 'Unavailable'
+                    : `${station.aqi} AQI (${station.aqiCategory})`}
+                </strong>
               </div>
-              <div className="flex justify-between">
-                <span>Cleanest Window</span>
-                <strong className="text-secondary">14:00 – 17:00</strong>
-              </div>
-              <div className="flex justify-between">
-                <span>Living Room Sanctuary</span>
-                <strong className="text-primary">{livingDisplayAqi} AQI</strong>
-              </div>
-              <div className="flex justify-between">
+              {isLive && liveEnv?.forecastContext.pm25 != null && (
+                <div className="flex justify-between gap-2">
+                  <span>Forecast PM2.5 (Not NAQI)</span>
+                  <strong className="text-secondary">
+                    {Math.round(liveEnv.forecastContext.pm25 * 10) / 10} µg/m³
+                  </strong>
+                </div>
+              )}
+              <div className="flex justify-between gap-2">
                 <span>Protected Profiles</span>
                 <strong className="text-primary">{household.members.length} members</strong>
               </div>

@@ -6,6 +6,14 @@ import { ASSETS, INDOOR_HABITS } from '../data/mockData';
 
 export const IndoorAirCoachPage: React.FC = () => {
   const {
+    dataMode,
+    envStatus,
+    liveEnv,
+    liveRecommendations,
+    householdSyncStatus,
+    householdSyncError,
+    addIndoorObservation,
+    removeIndoorObservation,
     station,
     indoorZones,
     pairGuestRoomNode,
@@ -16,8 +24,52 @@ export const IndoorAirCoachPage: React.FC = () => {
 
   const [habitTier, setHabitTier] = useState<'free' | 'low-cost' | 'equipment'>('free');
   const [expandedHabitId, setExpandedHabitId] = useState<string | null>('hab-free-1');
+  const [zoneNameInput, setZoneNameInput] = useState('');
+  const [pm25Input, setPm25Input] = useState('');
+  const [pm10Input, setPm10Input] = useState('');
+  const [obsClassification, setObsClassification] = useState<'measured' | 'estimate'>('measured');
+  const [submittingObs, setSubmittingObs] = useState(false);
 
+  const isLive = dataMode === 'live';
+  const naqiValid = isLive && liveEnv?.indianNaqi.status === 'valid' && liveEnv.indianNaqi.aqi !== null;
   const filteredHabits = INDOOR_HABITS.filter((h) => h.tier === habitTier);
+  const indoorLiveRecommendations = isLive
+    ? (liveRecommendations?.all ?? []).filter((rec) =>
+        [
+          'ventilation_indoor',
+          'air_purifier',
+          'cooking_cleaning',
+          'source_reduction',
+          'low_cost_protection',
+        ].includes(rec.category)
+      )
+    : [];
+
+  const handleLogObservation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const zone = zoneNameInput.trim();
+    if (!zone || submittingObs) return;
+    const pm25Val = pm25Input.trim() === '' ? null : Number(pm25Input);
+    const pm10Val = pm10Input.trim() === '' ? null : Number(pm10Input);
+    if (pm25Val !== null && (!Number.isFinite(pm25Val) || pm25Val < 0)) return;
+    if (pm10Val !== null && (!Number.isFinite(pm10Val) || pm10Val < 0)) return;
+
+    setSubmittingObs(true);
+    const ok = await addIndoorObservation({
+      zone_name: zone,
+      pm2_5: pm25Val,
+      pm10: pm10Val,
+      unit: 'µg/m³',
+      classification: obsClassification,
+      observed_at: new Date().toISOString(),
+    });
+    setSubmittingObs(false);
+    if (ok) {
+      setZoneNameInput('');
+      setPm25Input('');
+      setPm10Input('');
+    }
+  };
 
   return (
     <div className="flex flex-col w-full">
@@ -35,18 +87,33 @@ export const IndoorAirCoachPage: React.FC = () => {
                     Ventilation Window
                   </span>
                   <span className="font-label-sm text-label-sm text-on-surface-variant">
-                    Outdoor: {station.aqi} AQI · {station.aqiCategory} (Demo)
+                    {isLive
+                      ? naqiValid
+                        ? `Outdoor: NAQI ${liveEnv?.indianNaqi.aqi} · ${liveEnv?.indianNaqi.category}`
+                        : envStatus === 'error'
+                        ? 'Outdoor: Backend Unavailable'
+                        : `Indian NAQI: ${liveEnv?.indianNaqi.status ?? 'unavailable'}${
+                            liveEnv?.forecastContext.pm25 != null
+                              ? ` · Forecast PM2.5 ~${Math.round(liveEnv.forecastContext.pm25 * 10) / 10} µg/m³`
+                              : ''
+                          }`
+                      : `Outdoor: ${station.aqi} AQI · ${station.aqiCategory} (Demo)`}
                   </span>
                 </div>
                 <span className="font-label-sm text-label-sm text-on-surface-variant">
-                  Updated 2m ago
+                  {isLive ? 'Live API Mode' : 'Updated 2m ago (Demo)'}
                 </span>
               </div>
               <h1 className="font-headline-lg text-headline-lg text-primary mt-space-xs">
-                Keep windows closed until 14:00
+                {isLive
+                  ? indoorLiveRecommendations[0]?.title || 'Indoor Ventilation & Source Control'
+                  : 'Keep windows closed until 14:00'}
               </h1>
               <p className="font-body-md text-body-md text-on-surface-variant max-w-2xl">
-                Outdoor PM2.5 in {station.city} is currently elevated ({station.aqi} AQI). Hold natural cross-ventilation until afternoon thermal mixing drops outdoor levels. Use your kitchen exhaust hood during cooking.
+                {isLive
+                  ? indoorLiveRecommendations[0]?.description ||
+                    'Log a room-level PM2.5 reading below or review deterministic ventilation guidance grounded in outdoor measurements and forecasts.'
+                  : `Outdoor PM2.5 in ${station.city} is currently elevated (${station.aqi} AQI). Hold natural cross-ventilation until afternoon thermal mixing drops outdoor levels. Use your kitchen exhaust hood during cooking.`}
               </p>
             </div>
 
@@ -177,7 +244,7 @@ export const IndoorAirCoachPage: React.FC = () => {
           <div className="flex items-center justify-between flex-wrap gap-space-sm">
             <div className="flex items-center gap-space-sm">
               <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                01 / Room Telemetry (Sample)
+                {isLive ? '01 / Persisted Room Observations' : '01 / Room Telemetry (Sample Simulation)'}
               </span>
               <h2 className="font-headline-md text-headline-md text-primary">
                 Indoor Air Overview
@@ -196,121 +263,215 @@ export const IndoorAirCoachPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-space-md">
-            {indoorZones.map((zone) => {
-              if (zone.classification === 'unavailable') {
+          {isLive && (
+            <div className="rounded-xl bg-surface-container-low p-space-md flex flex-col gap-space-sm">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="font-label-md text-label-md text-primary">
+                  Record Manual Room Reading (Persisted to Household Backend)
+                </span>
+                {householdSyncStatus === 'disabled_in_production' && (
+                  <span className="font-label-sm text-label-sm text-error">
+                    Disabled in production mode ({householdSyncError})
+                  </span>
+                )}
+              </div>
+              <form
+                onSubmit={(e) => void handleLogObservation(e)}
+                className="grid grid-cols-1 sm:grid-cols-5 gap-space-sm"
+              >
+                <input
+                  type="text"
+                  value={zoneNameInput}
+                  onChange={(e) => setZoneNameInput(e.target.value)}
+                  placeholder="Room (e.g. Living Room)"
+                  required
+                  className="bg-surface-container-lowest rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+                />
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="5000"
+                  value={pm25Input}
+                  onChange={(e) => setPm25Input(e.target.value)}
+                  placeholder="PM2.5 µg/m³"
+                  className="bg-surface-container-lowest rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+                />
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="5000"
+                  value={pm10Input}
+                  onChange={(e) => setPm10Input(e.target.value)}
+                  placeholder="PM10 µg/m³ (opt)"
+                  className="bg-surface-container-lowest rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+                />
+                <select
+                  value={obsClassification}
+                  onChange={(e) =>
+                    setObsClassification(e.target.value === 'estimate' ? 'estimate' : 'measured')
+                  }
+                  className="bg-surface-container-lowest rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+                >
+                  <option value="measured">Measured (sensor)</option>
+                  <option value="estimate">Estimate</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={submittingObs || householdSyncStatus === 'disabled_in_production'}
+                  className="rounded-lg bg-primary-container text-on-primary font-label-md text-label-md px-4 py-2 hover:bg-secondary disabled:opacity-50 transition-colors"
+                >
+                  {submittingObs ? 'Saving...' : 'Log Reading'}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {isLive && indoorZones.length === 0 ? (
+            <div className="rounded-xl bg-surface-container-lowest p-space-lg shadow-sm font-body-sm text-body-sm text-on-surface-variant">
+              No indoor room observations recorded yet. Live mode does not fabricate simulated room sensor readings.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-space-md">
+              {indoorZones.map((zone) => {
+                if (zone.classification === 'unavailable' && !zone.isPersistedBackend) {
+                  return (
+                    <div
+                      key={zone.id}
+                      className="bg-surface-container rounded-xl p-space-lg flex flex-col justify-between gap-space-md"
+                    >
+                      <div className="flex items-start justify-between gap-space-sm">
+                        <div className="flex flex-col">
+                          <span className="font-headline-sm text-headline-sm text-on-surface-variant">
+                            {zone.name}
+                          </span>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1 mt-0.5">
+                            <MaterialIcon name="sensors_off" className="text-sm" />
+                            {zone.freshnessLabel}
+                          </span>
+                        </div>
+                        <span className="px-space-sm py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">
+                          {zone.statusLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline gap-space-xs">
+                        <span className="font-stat-display text-stat-display text-outline">--</span>
+                        <span className="font-label-md text-label-md text-on-surface-variant">AQI</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={pairGuestRoomNode}
+                        className="w-full py-space-xs px-space-sm rounded-full bg-surface-container-lowest text-primary font-label-sm text-label-sm hover:bg-surface-container-high transition-colors flex items-center justify-center gap-1"
+                      >
+                        <MaterialIcon name="add" className="text-sm" />
+                        <span>Pair Room Node</span>
+                      </button>
+                    </div>
+                  );
+                }
+
+                const isEstimate = zone.classification === 'estimate';
                 return (
                   <div
                     key={zone.id}
-                    className="bg-surface-container rounded-xl p-space-lg flex flex-col justify-between gap-space-md"
+                    className={`rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md ${
+                      isEstimate ? 'bg-surface-container-low' : 'bg-surface-container-lowest'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-space-sm">
                       <div className="flex flex-col">
-                        <span className="font-headline-sm text-headline-sm text-on-surface-variant">
+                        <span className="font-headline-sm text-headline-sm text-primary">
                           {zone.name}
                         </span>
-                        <span className="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1 mt-0.5">
-                          <MaterialIcon name="sensors_off" className="text-sm" />
+                        <span
+                          className={`font-label-sm text-label-sm flex items-center gap-1 mt-0.5 ${
+                            isEstimate ? 'text-on-tertiary-fixed-variant' : 'text-secondary'
+                          }`}
+                        >
+                          <MaterialIcon
+                            name={isEstimate ? 'model_training' : 'sensors'}
+                            className="text-sm"
+                          />
                           {zone.freshnessLabel}
                         </span>
                       </div>
-                      <span className="px-space-sm py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">
+                      <span
+                        className={`px-space-sm py-0.5 rounded-full font-label-sm text-label-sm ${
+                          isEstimate && zone.statusLabel === 'Moderate'
+                            ? 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
+                            : 'bg-secondary-container text-on-secondary-fixed-variant'
+                        }`}
+                      >
                         {zone.statusLabel}
                       </span>
                     </div>
                     <div className="flex items-baseline gap-space-xs">
-                      <span className="font-stat-display text-stat-display text-outline">--</span>
-                      <span className="font-label-md text-label-md text-on-surface-variant">AQI</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={pairGuestRoomNode}
-                      className="w-full py-space-xs px-space-sm rounded-full bg-surface-container-lowest text-primary font-label-sm text-label-sm hover:bg-surface-container-high transition-colors flex items-center justify-center gap-1"
-                    >
-                      <MaterialIcon name="add" className="text-sm" />
-                      <span>Pair Room Node</span>
-                    </button>
-                  </div>
-                );
-              }
-
-              const isEstimate = zone.classification === 'estimate';
-              return (
-                <div
-                  key={zone.id}
-                  className={`rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md ${
-                    isEstimate ? 'bg-surface-container-low' : 'bg-surface-container-lowest'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-space-sm">
-                    <div className="flex flex-col">
-                      <span className="font-headline-sm text-headline-sm text-primary">
-                        {zone.name}
-                      </span>
                       <span
-                        className={`font-label-sm text-label-sm flex items-center gap-1 mt-0.5 ${
-                          isEstimate ? 'text-on-tertiary-fixed-variant' : 'text-secondary'
+                        className={`font-stat-display text-stat-display tabular-nums ${
+                          isEstimate && zone.statusLabel === 'Moderate'
+                            ? 'text-on-tertiary-fixed-variant'
+                            : 'text-primary'
                         }`}
                       >
-                        <MaterialIcon
-                          name={isEstimate ? 'model_training' : 'sensors'}
-                          className="text-sm"
-                        />
-                        {zone.freshnessLabel}
+                        {zone.isPersistedBackend
+                          ? zone.pm25 !== null
+                            ? zone.pm25
+                            : '--'
+                          : isEstimate
+                          ? `~${zone.aqi}`
+                          : zone.aqi}
+                      </span>
+                      <span className="font-label-md text-label-md text-on-surface-variant">
+                        {zone.isPersistedBackend ? 'µg/m³ PM2.5' : 'AQI'}
                       </span>
                     </div>
-                    <span
-                      className={`px-space-sm py-0.5 rounded-full font-label-sm text-label-sm ${
-                        isEstimate && zone.statusLabel === 'Moderate'
-                          ? 'bg-tertiary-fixed text-on-tertiary-fixed-variant'
-                          : 'bg-secondary-container text-on-secondary-fixed-variant'
+                    <div
+                      className={`flex items-center justify-between pt-space-xs rounded-lg px-space-sm py-space-xs ${
+                        isEstimate ? 'bg-surface-container' : 'bg-surface-container-low'
                       }`}
                     >
-                      {zone.statusLabel}
-                    </span>
+                      {zone.isPersistedBackend ? (
+                        <>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            {zone.pm10 !== null && zone.pm10 !== undefined
+                              ? `PM10: ${zone.pm10} µg/m³`
+                              : zone.note || `Class: ${zone.classification}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void removeIndoorObservation(zone.id)}
+                            className="font-label-sm text-label-sm text-error hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </>
+                      ) : zone.note ? (
+                        <>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            {zone.note}
+                          </span>
+                          <MaterialIcon
+                            name="info"
+                            className="text-sm text-on-tertiary-fixed-variant"
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            PM2.5: {zone.pm25} µg/m³
+                          </span>
+                          <span className="font-label-sm text-label-sm text-on-surface-variant">
+                            {zone.humidity}% RH
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-baseline gap-space-xs">
-                    <span
-                      className={`font-stat-display text-stat-display tabular-nums ${
-                        isEstimate && zone.statusLabel === 'Moderate'
-                          ? 'text-on-tertiary-fixed-variant'
-                          : 'text-primary'
-                      }`}
-                    >
-                      {isEstimate ? `~${zone.aqi}` : zone.aqi}
-                    </span>
-                    <span className="font-label-md text-label-md text-on-surface-variant">AQI</span>
-                  </div>
-                  <div
-                    className={`flex items-center justify-between pt-space-xs rounded-lg px-space-sm py-space-xs ${
-                      isEstimate ? 'bg-surface-container' : 'bg-surface-container-low'
-                    }`}
-                  >
-                    {zone.note ? (
-                      <>
-                        <span className="font-label-sm text-label-sm text-on-surface-variant">
-                          {zone.note}
-                        </span>
-                        <MaterialIcon
-                          name="info"
-                          className="text-sm text-on-tertiary-fixed-variant"
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-label-sm text-label-sm text-on-surface-variant">
-                          PM2.5: {zone.pm25} µg/m³
-                        </span>
-                        <span className="font-label-sm text-label-sm text-on-surface-variant">
-                          {zone.humidity}% RH
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Section 3: 3 Most Useful Actions Now + Everyday Air Habits */}
