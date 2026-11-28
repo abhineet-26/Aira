@@ -239,9 +239,12 @@ def test_production_lifespan_never_calls_create_all(
         lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("init_db must not run in production!")),
     )
 
+    local_engine = create_db_engine(f"sqlite:///{tmp_path / 'prod_no_ddl.db'}")
+    monkeypatch.setattr("app.main.create_db_engine", lambda _url: local_engine)
+
     prod_settings = Settings(
         env="production",
-        database_url=f"sqlite:///{tmp_path / 'prod_no_ddl.db'}",
+        database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
         _env_file=None,
     )
     app = create_app(settings=prod_settings)
@@ -292,12 +295,14 @@ def test_legacy_unowned_data_policy_detects_without_auto_assignment(tmp_path: Pa
 
 
 def test_rate_limit_production_forbids_memory_fallback() -> None:
+    pg_url = "postgresql+psycopg://aira:aira@localhost:5432/aira"
     with pytest.raises(ValidationError, match="Per-process memory rate limiting"):
-        Settings(env="production", rate_limit_backend="memory", _env_file=None)
+        Settings(env="production", database_url=pg_url, rate_limit_backend="memory", _env_file=None)
 
     with pytest.raises(ValidationError, match="AIRA_REDIS_URL is required"):
         Settings(
             env="production",
+            database_url=pg_url,
             distributed_rate_limit_enabled=True,
             redis_url=None,
             _env_file=None,
@@ -316,6 +321,7 @@ def test_rate_limit_production_forbids_memory_fallback() -> None:
     prod_limiter = build_rate_limiter(
         Settings(
             env="production",
+            database_url=pg_url,
             redis_url="redis://127.0.0.1:6399/0",
             distributed_rate_limit_enabled=True,
             _env_file=None,
@@ -428,7 +434,93 @@ def test_redis_distributed_rate_limiter_in_ci() -> None:
     Redis.from_url(redis_url).delete(f"aira:rl:{test_key}")
 
 
-def test_render_database_url_normalization_and_production_sqlite_guard() -> None:
+def _parse_yaml_subset(text: str) -> dict[str, object]:
+    """Minimal strict YAML block parser (mappings, sequences, scalars) for validating render.yaml."""
+    raw_lines: list[tuple[int, str]] = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        assert "\t" not in line, f"render.yaml line {lineno} contains tab indentation"
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        raw_lines.append((indent, stripped))
+
+    def _scalar(val: str) -> object:
+        v = val.split(" #", 1)[0].strip()
+        if v == "[]":
+            return []
+        if v == "true":
+            return True
+        if v == "false":
+            return False
+        if (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
+            return v[1:-1]
+        return v
+
+    def _parse_block(idx: int, min_indent: int) -> tuple[object, int]:
+        assert idx < len(raw_lines)
+        first_indent, first_text = raw_lines[idx]
+        assert first_indent >= min_indent
+        if first_text.startswith("- "):
+            items: list[object] = []
+            while idx < len(raw_lines):
+                indent, content = raw_lines[idx]
+                if indent < first_indent or not (indent == first_indent and content.startswith("- ")):
+                    break
+                after_dash = content[2:].strip()
+                idx += 1
+                if ":" in after_dash and not after_dash.startswith(("http://", "https://")):
+                    k, _, v = after_dash.partition(":")
+                    k = k.strip()
+                    v = v.strip()
+                    item: dict[str, object] = {}
+                    if v:
+                        item[k] = _scalar(v)
+                    else:
+                        nested, idx = _parse_block(idx, first_indent + 1)
+                        item[k] = nested
+                    while idx < len(raw_lines) and raw_lines[idx][0] > first_indent:
+                        n_indent, n_text = raw_lines[idx]
+                        assert n_indent == first_indent + 2, f"Misaligned key: {n_text}"
+                        nk, _, nv = n_text.partition(":")
+                        nk = nk.strip()
+                        nv = nv.strip()
+                        idx += 1
+                        if nv:
+                            item[nk] = _scalar(nv)
+                        else:
+                            nested, idx = _parse_block(idx, n_indent + 1)
+                            item[nk] = nested
+                    items.append(item)
+                else:
+                    items.append(_scalar(after_dash))
+            return items, idx
+
+        mapping: dict[str, object] = {}
+        while idx < len(raw_lines):
+            indent, content = raw_lines[idx]
+            if indent < first_indent:
+                break
+            assert indent == first_indent and not content.startswith("- "), f"Bad mapping line: {content}"
+            k, _, v = content.partition(":")
+            k = k.strip()
+            v = v.strip()
+            idx += 1
+            if v:
+                mapping[k] = _scalar(v)
+            else:
+                nested, idx = _parse_block(idx, first_indent + 1)
+                mapping[k] = nested
+        return mapping, idx
+
+    parsed, next_idx = _parse_block(0, 0)
+    assert next_idx == len(raw_lines)
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def test_production_enforces_postgresql_unconditionally(tmp_path: Path) -> None:
+    # Supported URIs normalize postgres:// and postgresql:// -> postgresql+psycopg://
     assert (
         normalize_database_url("postgres://user:pass@dpg-123:5432/aira")
         == "postgresql+psycopg://user:pass@dpg-123:5432/aira"
@@ -440,22 +532,42 @@ def test_render_database_url_normalization_and_production_sqlite_guard() -> None
     assert normalize_database_url("sqlite:///./data/aira.db") == "sqlite:///./data/aira.db"
 
     pg_settings = Settings(
-        env="test",
+        env="production",
         database_url="postgres://aira_user:secret@dpg-xyz.singapore-postgres.render.com/aira",
         _env_file=None,
     )
     assert pg_settings.database_url.startswith("postgresql+psycopg://")
     assert pg_settings.is_postgresql is True
 
-    # Explicit default local SQLite is rejected in production Settings
-    with pytest.raises(ValidationError, match="Default local SQLite"):
-        Settings(env="production", database_url="sqlite:///./data/aira.db", _env_file=None)
+    # ALL SQLite variants must be rejected whenever AIRA_ENV=production
+    sqlite_candidates = [
+        None,  # omitted default sqlite:///./data/aira.db
+        "sqlite:///./data/aira.db",
+        f"sqlite:///{tmp_path / 'alternate_prod.db'}",
+        "sqlite:///:memory:",
+    ]
+    for candidate in sqlite_candidates:
+        kwargs: dict[str, object] = {"env": "production", "_env_file": None}
+        if candidate is not None:
+            kwargs["database_url"] = candidate
+        with pytest.raises(ValidationError, match="PostgreSQL AIRA_DATABASE_URL"):
+            Settings(**kwargs)  # type: ignore[arg-type]
 
-    # Omitting AIRA_DATABASE_URL in production must fail create_app() instead of using SQLite fallback
-    prod_missing_db = Settings(env="production", _env_file=None)
-    assert prod_missing_db.is_postgresql is False
-    with pytest.raises(RuntimeError, match="AIRA_DATABASE_URL"):
-        create_app(settings=prod_missing_db)
+    # Direct create_app() guard rejects non-PostgreSQL production settings even via model_construct
+    constructed_sqlite = Settings.model_construct(
+        env="production",
+        database_url="sqlite:///:memory:",
+    )
+    assert constructed_sqlite.is_postgresql is False
+    with pytest.raises(RuntimeError, match="PostgreSQL AIRA_DATABASE_URL"):
+        create_app(settings=constructed_sqlite)
+
+    # Unsupported schemes and malformed URLs rejected in every environment
+    for bad_url in ("mysql://u:p@host/db", "http://example.com/db", "postgresql://[::1"):
+        with pytest.raises(ValidationError):
+            Settings(env="development", database_url=bad_url, _env_file=None)
+        with pytest.raises(ValidationError):
+            Settings(env="production", database_url=bad_url, _env_file=None)
 
     # SameSite=none without Secure cookie is rejected
     with pytest.raises(ValidationError, match="AIRA_AUTH_COOKIE_SECURE"):
@@ -467,19 +579,206 @@ def test_render_database_url_normalization_and_production_sqlite_guard() -> None
         )
 
 
-def test_render_blueprint_matches_repository_entrypoints() -> None:
-    blueprint = (_BACKEND_ROOT.parent / "render.yaml").read_text(encoding="utf-8")
-    assert "postgresMajorVersion: \"16\"" in blueprint
-    assert "plan: basic-256mb" in blueprint
-    assert "type: keyvalue" in blueprint
-    assert "rootDir: backend" in blueprint
-    assert "buildCommand: pip install -r requirements.txt" in blueprint
-    assert "preDeployCommand: alembic upgrade head" in blueprint
-    assert "startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT" in blueprint
-    assert "healthCheckPath: /api/v1/ready" in blueprint
-    assert "buildCommand: npm ci && npm run build" in blueprint
-    assert "staticPublishPath: dist" in blueprint
-    assert "source: /*" in blueprint
-    assert "destination: /index.html" in blueprint
-    assert "AIRA_ENV" in blueprint
-    assert "VITE_AIRA_DATA_MODE" in blueprint
+def test_trusted_proxy_and_client_ip_spoofing_protection(tmp_path: Path) -> None:
+    import asyncio
+    from starlette.requests import Request
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+    from app.api.deps import extract_client_key
+
+    # Reject unsafe wildcards or invalid CIDRs in trusted_proxy_cidrs
+    for bad_cidr in (["*"], ["0.0.0.0/0"], ["::/0"], ["not-a-cidr"]):
+        with pytest.raises(ValidationError):
+            Settings(trusted_proxy_cidrs=bad_cidr, _env_file=None)
+
+    # 1. Direct untrusted peer cannot spoof X-Forwarded-For or True-Client-IP
+    untrusted_app = create_app(
+        settings=Settings(
+            env="test",
+            database_url=f"sqlite:///{tmp_path / 'ip_untrusted.db'}",
+            trusted_proxy_cidrs=["10.0.0.0/8"],
+            _env_file=None,
+        )
+    )
+    direct_req = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/auth/login",
+            "headers": [
+                (b"x-forwarded-for", b"9.9.9.9, 8.8.8.8"),
+                (b"true-client-ip", b"1.1.1.1"),
+                (b"cf-connecting-ip", b"4.4.4.4"),
+            ],
+            "client": ("198.51.100.10", 54321),
+            "app": untrusted_app,
+        }
+    )
+    assert extract_client_key(direct_req) == "198.51.100.10"
+
+    # 2. Trusted Render internal proxy strips right-to-left skipping trusted CIDRs;
+    #    attacker-spoofed leftmost X-Forwarded-For and forged True-Client-IP are ignored!
+    proxy_settings = Settings(
+        env="test",
+        database_url=f"sqlite:///{tmp_path / 'ip_trusted.db'}",
+        trusted_proxy_cidrs=["127.0.0.1/32", "10.0.0.0/8", "100.64.0.0/10"],
+        _env_file=None,
+    )
+    proxy_app = create_app(settings=proxy_settings)
+    proxied_req = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/auth/login",
+            "headers": [
+                (b"x-forwarded-for", b"9.9.9.9, 203.0.113.77, 10.20.30.41"),
+                (b"true-client-ip", b"5.5.5.5"),
+            ],
+            "client": ("10.20.30.40", 44321),
+            "app": proxy_app,
+        }
+    )
+    assert extract_client_key(proxied_req) == "203.0.113.77"
+
+    # Malformed XFF token stops right-to-left walk without trusting left value
+    malformed_req = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/auth/login",
+            "headers": [(b"x-forwarded-for", b"9.9.9.9, not-an-ip, 10.20.30.41")],
+            "client": ("10.20.30.40", 44321),
+            "app": proxy_app,
+        }
+    )
+    assert extract_client_key(malformed_req) == "10.20.30.41"
+
+    # 3. Uvicorn ProxyHeadersMiddleware configured with narrow Render CIDRs preserves HTTPS scheme
+    #    and ignores spoofed leftmost X-Forwarded-For
+    captured_scope: dict[str, object] = {}
+
+    async def _capture_app(scope, receive, send) -> None:
+        captured_scope.update(scope)
+
+    proxy_mw = ProxyHeadersMiddleware(
+        _capture_app,
+        trusted_hosts="127.0.0.1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16",
+    )
+
+    async def _noop_recv():
+        return {"type": "http.request"}
+
+    async def _noop_send(_msg):
+        pass
+
+    asyncio.run(
+        proxy_mw(
+            {
+                "type": "http",
+                "scheme": "http",
+                "client": ("100.64.1.20", 12345),
+                "headers": [
+                    (b"x-forwarded-proto", b"https"),
+                    (b"x-forwarded-for", b"9.9.9.9, 203.0.113.88, 10.0.0.9"),
+                ],
+            },
+            _noop_recv,
+            _noop_send,
+        )
+    )
+    assert captured_scope["scheme"] == "https"
+    assert captured_scope["client"][0] == "203.0.113.88"  # type: ignore[index]
+
+    # 4. Login rate limit bucket cannot be evaded by rotating X-Forwarded-For headers from untrusted client
+    with TestClient(proxy_app) as client:
+        proxy_app.state.settings.auth_rate_limit_per_minute = 2
+        r1 = client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "198.18.0.1"},
+            json={"email": "missing@example.com", "password": "wrong-password-123"},
+        )
+        r2 = client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "198.18.0.2"},
+            json={"email": "missing@example.com", "password": "wrong-password-123"},
+        )
+        r3 = client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "198.18.0.3"},
+            json={"email": "missing@example.com", "password": "wrong-password-123"},
+        )
+        assert r1.status_code == 401 and r2.status_code == 401
+        assert r3.status_code == 429
+        assert r3.json()["code"] == "rate_limit_exceeded"
+
+
+def test_render_blueprint_schema_and_proxy_topology() -> None:
+    """Validate structured YAML schema, service cross-references, proxy CIDRs, and cookie config."""
+    raw = (_BACKEND_ROOT.parent / "render.yaml").read_text(encoding="utf-8")
+    spec = _parse_yaml_subset(raw)
+    assert set(spec.keys()) == {"databases", "services"}
+
+    databases = spec["databases"]
+    services = spec["services"]
+    assert isinstance(databases, list) and len(databases) == 1
+    assert isinstance(services, list) and len(services) == 3
+
+    db = databases[0]
+    assert isinstance(db, dict)
+    assert db["name"] == "aira-postgres"
+    assert db["postgresMajorVersion"] == "16"
+    assert db["plan"] != "free"
+    assert db["ipAllowList"] == []
+
+    svc_by_name = {s["name"]: s for s in services if isinstance(s, dict)}
+    assert set(svc_by_name.keys()) == {"aira-redis", "aira-api", "aira-web"}
+
+    redis_svc = svc_by_name["aira-redis"]
+    assert redis_svc["type"] == "keyvalue"
+    assert redis_svc["plan"] != "free"
+    assert redis_svc["ipAllowList"] == []
+    assert redis_svc["region"] == db["region"]
+
+    api_svc = svc_by_name["aira-api"]
+    assert api_svc["type"] == "web"
+    assert api_svc["runtime"] == "python"
+    assert api_svc["rootDir"] == "backend"
+    assert api_svc["plan"] != "free"
+    assert api_svc["region"] == db["region"]
+    assert api_svc["buildCommand"] == "pip install -r requirements.txt"
+    assert api_svc["preDeployCommand"] == "alembic upgrade head"
+    assert api_svc["healthCheckPath"] == "/api/v1/ready"
+    start_cmd = str(api_svc["startCommand"])
+    assert "uvicorn app.main:app --host 0.0.0.0 --port $PORT" in start_cmd
+    assert "--forwarded-allow-ips='*'" not in start_cmd
+    assert '--forwarded-allow-ips="*"' not in start_cmd
+    assert "127.0.0.1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16" in start_cmd
+
+    api_envs = {e["key"]: e for e in api_svc["envVars"] if isinstance(e, dict)}  # type: ignore[index]
+    assert api_envs["AIRA_ENV"]["value"] == "production"
+    assert api_envs["AIRA_DATABASE_URL"]["fromDatabase"] == {
+        "name": "aira-postgres",
+        "property": "connectionString",
+    }
+    assert api_envs["AIRA_REDIS_URL"]["fromService"] == {
+        "type": "keyvalue",
+        "name": "aira-redis",
+        "property": "connectionString",
+    }
+    assert api_envs["AIRA_AUTH_COOKIE_SECURE"]["value"] == "true"
+    assert api_envs["AIRA_AUTH_COOKIE_SAMESITE"]["value"] == "lax"
+    assert "AIRA_AUTH_COOKIE_DOMAIN" not in api_envs  # Refresh cookie must stay host-only
+    assert api_envs["AIRA_AUTH_CSRF_COOKIE_DOMAIN"].get("sync") is False
+    assert api_envs["AIRA_CORS_ORIGINS"].get("sync") is False
+    assert api_envs["AIRA_GEMINI_PUBLIC_ACCESS_MODE"]["value"] == "disabled"
+    # Verify AIRA_TRUSTED_PROXY_CIDRS parses cleanly under Settings validation
+    Settings(trusted_proxy_cidrs=api_envs["AIRA_TRUSTED_PROXY_CIDRS"]["value"], _env_file=None)
+
+    web_svc = svc_by_name["aira-web"]
+    assert web_svc["type"] == "web"
+    assert web_svc["runtime"] == "static"
+    assert web_svc["buildCommand"] == "npm ci && npm run build"
+    assert web_svc["staticPublishPath"] == "dist"
+    assert web_svc["routes"] == [{"type": "rewrite", "source": "/*", "destination": "/index.html"}]
+    web_envs = {e["key"]: e for e in web_svc["envVars"] if isinstance(e, dict)}  # type: ignore[index]
+    assert web_envs["VITE_AIRA_DATA_MODE"]["value"] == "live"
+    assert web_envs["VITE_API_BASE_URL"].get("sync") is False

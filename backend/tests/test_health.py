@@ -70,10 +70,10 @@ def test_cors_allows_configured_origin_and_blocks_unknown(client: TestClient) ->
     assert "access-control-allow-origin" not in blocked.headers
 
 
-def test_production_hides_openapi_docs(tmp_path: Path) -> None:
+def test_production_hides_openapi_docs() -> None:
     prod_settings = Settings(
         env="production",
-        database_url=f"sqlite:///{tmp_path / 'prod.db'}",
+        database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
         _env_file=None,
     )
     with TestClient(create_app(settings=prod_settings)) as prod_client:

@@ -5,20 +5,35 @@ from pathlib import Path
 from fastapi import Request
 from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 logger = logging.getLogger("aira.db")
+_SUPPORTED_DB_BACKENDS = ("sqlite", "postgresql")
 
 
 def normalize_database_url(database_url: str) -> str:
-    """Normalize Render/libpq postgres schemes to SQLAlchemy's installed psycopg v3 driver."""
+    """Validate scheme and normalize Render/libpq postgres URIs to psycopg v3."""
     cleaned = database_url.strip()
+    if not cleaned:
+        raise ValueError("AIRA_DATABASE_URL cannot be empty")
     if cleaned.startswith("postgres://"):
-        return "postgresql+psycopg://" + cleaned[len("postgres://") :]
-    if cleaned.startswith("postgresql://"):
-        return "postgresql+psycopg://" + cleaned[len("postgresql://") :]
+        cleaned = "postgresql+psycopg://" + cleaned[len("postgres://") :]
+    elif cleaned.startswith("postgresql://"):
+        cleaned = "postgresql+psycopg://" + cleaned[len("postgresql://") :]
+
+    try:
+        parsed = make_url(cleaned)
+    except (ArgumentError, ValueError) as exc:
+        raise ValueError("Invalid AIRA_DATABASE_URL format.") from exc
+
+    backend = parsed.get_backend_name()
+    if backend not in _SUPPORTED_DB_BACKENDS:
+        raise ValueError(
+            f"Unsupported database scheme '{parsed.drivername}'; "
+            "only PostgreSQL and development/test SQLite are supported."
+        )
     return cleaned
 
 

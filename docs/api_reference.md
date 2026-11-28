@@ -14,8 +14,8 @@
 - `Authorization: Bearer <access_token>`: Required on all `/api/v1/household/*`, `/api/v1/impact/*`, `/api/v1/assistant/ask`, `/api/v1/auth/me`, and `/api/v1/auth/logout-all` routes.
 - `X-CSRF-Token`: Required on cookie-authenticated `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` when refresh cookies are present; must match the `aira_csrf_token` double-submit cookie, and `Origin`/`Referer` must match `AIRA_CORS_ORIGINS` when present.
 - Authentication cookies:
-  - `aira_refresh_token` (`HttpOnly`, `Path=/api/v1/auth`, `SameSite=lax` by default, `Secure=true` in production): rotating opaque refresh secret hashed with SHA-256 server-side.
-  - `aira_csrf_token` (`Path=/`, readable by same-origin JS): paired double-submit CSRF token.
+  - `aira_refresh_token` (`HttpOnly`, `Path=/api/v1/auth`, `SameSite=lax` by default, `Secure=true` in production, host-only on the API domain via unset `AIRA_AUTH_COOKIE_DOMAIN`): rotating opaque refresh secret hashed with SHA-256 server-side.
+  - `aira_csrf_token` (`Path=/`, readable by JS on the frontend origin; scoped host-only for same-origin proxies or apex domain via `AIRA_AUTH_CSRF_COOKIE_DOMAIN` when frontend & API use sibling subdomains under a shared custom domain): paired double-submit CSRF token.
 - Security headers applied to every HTTP response:
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY`

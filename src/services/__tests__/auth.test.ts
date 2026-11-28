@@ -202,3 +202,132 @@ test('production builds force live mode and ignore stale demo storage or query p
     }
   }
 });
+
+test('custom subdomain auth lifecycle works across register, login, reload refresh, rotation, logout, and logout-all without exposing refresh token', async () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  // Simulate https://app.aira.example reading ONLY the Domain=aira.example CSRF cookie
+  // (host-only HttpOnly refresh cookie belongs to api.aira.example and is invisible to JS)
+  let sharedCsrfCookie = 'aira_csrf_token=csrf-step-1';
+  (globalThis as { document: unknown }).document = {
+    get cookie() {
+      return sharedCsrfCookie;
+    },
+  };
+
+  let step = 0;
+  const seenUrls: string[] = [];
+  const seenCsrf: Array<string | null> = [];
+  const seenAuth: Array<string | null> = [];
+
+  try {
+    const client = createApiClient({
+      baseUrl: 'https://api.aira.example',
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
+        seenUrls.push(url);
+        seenCsrf.push(headers.get('X-CSRF-Token'));
+        seenAuth.push(headers.get('Authorization'));
+        assert.equal(init?.credentials, 'include');
+
+        if (url.endsWith('/api/v1/auth/register')) {
+          sharedCsrfCookie = 'aira_csrf_token=csrf-reg-1';
+          return jsonResponse(
+            {
+              access_token: 'jwt-reg-1',
+              token_type: 'bearer',
+              expires_in_seconds: 900,
+              user: {
+                id: 'u-sub-1',
+                email: 'sub@aira.example',
+                display_name: 'Sub User',
+                is_verified: false,
+                created_at: '2026-11-29T00:00:00Z',
+              },
+            },
+            201
+          );
+        }
+        if (url.endsWith('/api/v1/auth/login')) {
+          sharedCsrfCookie = 'aira_csrf_token=csrf-login-1';
+          return jsonResponse({
+            access_token: 'jwt-login-1',
+            token_type: 'bearer',
+            expires_in_seconds: 900,
+            user: {
+              id: 'u-sub-1',
+              email: 'sub@aira.example',
+              display_name: 'Sub User',
+              is_verified: false,
+              created_at: '2026-11-29T00:00:00Z',
+            },
+          });
+        }
+        if (url.endsWith('/api/v1/auth/refresh')) {
+          step += 1;
+          sharedCsrfCookie = `aira_csrf_token=csrf-rot-${step}`;
+          return jsonResponse({
+            access_token: `jwt-rot-${step}`,
+            token_type: 'bearer',
+            expires_in_seconds: 900,
+            user: {
+              id: 'u-sub-1',
+              email: 'sub@aira.example',
+              display_name: 'Sub User',
+              is_verified: false,
+              created_at: '2026-11-29T00:00:00Z',
+            },
+          });
+        }
+        if (url.endsWith('/api/v1/auth/logout')) {
+          sharedCsrfCookie = '';
+          return new Response(null, { status: 204 });
+        }
+        if (url.endsWith('/api/v1/auth/logout-all')) {
+          sharedCsrfCookie = '';
+          return new Response(null, { status: 204 });
+        }
+        return jsonResponse({ code: 'not_found', message: 'unexpected' }, 404);
+      }) as typeof fetch,
+    });
+
+    await client.register({
+      email: 'sub@aira.example',
+      password: 'CorrectHorseBatteryStaple123!',
+      display_name: 'Sub User',
+    });
+    assert.equal(client.getAccessToken(), 'jwt-reg-1');
+
+    // Simulate reload: clear JS memory token, restore session from api.aira.example via /refresh
+    client.setAccessToken(null);
+    const restored = await client.refreshSession();
+    assert.equal(restored.access_token, 'jwt-rot-1');
+    assert.equal(seenCsrf.at(-1), 'csrf-reg-1');
+
+    // Rotate again via explicit refresh
+    const rotated = await client.refreshSession();
+    assert.equal(rotated.access_token, 'jwt-rot-2');
+    assert.equal(seenCsrf.at(-1), 'csrf-rot-1');
+
+    // Logout clears access token and sends latest CSRF token
+    await client.logout();
+    assert.equal(client.getAccessToken(), null);
+    assert.equal(seenCsrf.at(-1), 'csrf-rot-2');
+
+    // Re-login & logout-all sends Bearer token cleanly
+    await client.login({
+      email: 'sub@aira.example',
+      password: 'CorrectHorseBatteryStaple123!',
+    });
+    await client.logoutAll();
+    assert.equal(client.getAccessToken(), null);
+    assert.equal(seenAuth.at(-1), 'Bearer jwt-login-1');
+    assert.ok(seenUrls.every((u) => u.startsWith('https://api.aira.example/api/v1/auth/')));
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+});

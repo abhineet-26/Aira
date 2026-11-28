@@ -1,7 +1,19 @@
 # Render Blueprint specification for commercial deployment of Aira.
 # See docs/release_readiness.md before syncing to production.
-# All paid tiers are selected intentionally; free tiers do not support
-# preDeployCommand, always-on workers, or persistent commercial capacity.
+#
+# Supported browser-sound authentication topology on Render:
+#   Because *.onrender.com sits on the Public Suffix List (where browsers restrict
+#   cross-site cookies and cross-origin JS cannot read host-only CSRF cookies):
+#   - Option 1 (Recommended): Bind custom subdomains under a single apex domain:
+#       Frontend Static Site -> https://app.<your-domain>
+#       Backend Web Service  -> https://api.<your-domain>
+#     Then set AIRA_CORS_ORIGINS="https://app.<your-domain>",
+#     AIRA_AUTH_CSRF_COOKIE_DOMAIN="<your-domain>" (keeps HttpOnly refresh cookie
+#     host-only on api.<your-domain> while sharing only the CSRF cookie with app.<your-domain>),
+#     and VITE_API_BASE_URL="https://api.<your-domain>".
+#   - Option 2: Terminate both behind a single custom same-origin reverse proxy
+#     (https://app.<your-domain>/api/* -> aira-api) and leave AIRA_AUTH_CSRF_COOKIE_DOMAIN empty.
+#   Both options use first-party SameSite=Lax; Secure cookies that work with third-party cookies blocked.
 
 databases:
   - name: aira-postgres
@@ -28,7 +40,7 @@ services:
     plan: starter
     buildCommand: pip install -r requirements.txt
     preDeployCommand: alembic upgrade head
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips='*'
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips="127.0.0.1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16"
     healthCheckPath: /api/v1/ready
     envVars:
       - key: PYTHON_VERSION
@@ -50,6 +62,8 @@ services:
         value: "true"
       - key: AIRA_RATE_LIMIT_BACKEND
         value: redis
+      - key: AIRA_TRUSTED_PROXY_CIDRS
+        value: '["127.0.0.1/32","10.0.0.0/8","100.64.0.0/10","172.16.0.0/12","192.168.0.0/16"]'
       - key: AIRA_JWT_SECRET
         generateValue: true
       - key: AIRA_JWT_ALGORITHM
@@ -60,13 +74,16 @@ services:
         value: "14"
       - key: AIRA_AUTH_COOKIE_SECURE
         value: "true"
-      # Cross-origin .onrender.com static site + API require SameSite=None with Secure=true;
-      # switch to lax if both frontend and backend share an apex custom domain.
       - key: AIRA_AUTH_COOKIE_SAMESITE
-        value: none
+        value: lax
+      # Set in Render Dashboard to apex domain (e.g. aira.example.com) for app.<domain> + api.<domain>,
+      # or leave empty when serving both frontend and /api/* behind a single same-origin proxy.
+      # Refresh tokens remain strictly host-only (HttpOnly) on the API origin.
+      - key: AIRA_AUTH_CSRF_COOKIE_DOMAIN
+        sync: false
       - key: AIRA_CORS_ALLOW_CREDENTIALS
         value: "true"
-      # Set in Render Dashboard to exact frontend HTTPS origins (comma-separated, never *).
+      # Set in Render Dashboard to exact HTTPS frontend origin(s), e.g. https://app.aira.example.com.
       - key: AIRA_CORS_ORIGINS
         sync: false
       # Enable "true" only after wiring a real transactional EmailProvider adapter.
@@ -100,6 +117,6 @@ services:
         value: "true"
       - key: VITE_AIRA_DATA_MODE
         value: live
-      # Set in Render Dashboard to exact https://<backend-service>.onrender.com URL.
+      # Set in Render Dashboard to custom backend HTTPS URL (e.g. https://api.aira.example.com or same-origin URL).
       - key: VITE_API_BASE_URL
         sync: false

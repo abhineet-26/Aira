@@ -546,24 +546,27 @@ def test_comprehensive_idor_and_ownership_authorization_matrix(tmp_path: Path) -
         assert len(client.get("/api/v1/impact/receipts?period=all", headers=h_b).json()["items"]) == 1
 
 
-def test_production_authenticated_mode_and_fail_closed_boundaries(tmp_path: Path) -> None:
+def test_production_authenticated_mode_and_fail_closed_boundaries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pg_dummy_url = "postgresql+psycopg://aira:aira@localhost:5432/aira"
+
     # Weak JWT secret rejected in production
     with pytest.raises(ValidationError, match="AIRA_JWT_SECRET"):
-        Settings(env="production", jwt_secret="short-secret", _env_file=None)
+        Settings(env="production", database_url=pg_dummy_url, jwt_secret="short-secret", _env_file=None)
 
     with pytest.raises(ValidationError, match="AIRA_AUTH_COOKIE_SECURE"):
-        Settings(env="production", auth_cookie_secure=False, _env_file=None)
+        Settings(env="production", database_url=pg_dummy_url, auth_cookie_secure=False, _env_file=None)
 
     # Configured production app enables auth + household + impact ONLY behind real auth/ACLs
-    prod_db_url = f"sqlite:///{tmp_path / 'prod_auth.db'}"
-    eng = create_db_engine(prod_db_url)
+    eng = create_db_engine(f"sqlite:///{tmp_path / 'prod_auth.db'}")
     apply_phase5_migrations(eng)
     apply_phase7_migrations(eng)
-    eng.dispose()
+    monkeypatch.setattr("app.main.create_db_engine", lambda _url: eng)
 
     prod_settings = Settings(
         env="production",
-        database_url=prod_db_url,
+        database_url=pg_dummy_url,
         jwt_secret="super-secure-production-jwt-secret-key-2026",
         _env_file=None,
     )
@@ -650,3 +653,180 @@ def test_stage1b_postgres_migration_and_cross_user_idempotency_in_ci() -> None:
         assert ra.status_code == 201 and rb.status_code == 201
         assert ra.json()["id"] != rb.json()["id"]
         assert client.delete(f"/api/v1/impact/events/{ra.json()['id']}", headers=hb).status_code == 404
+
+
+def test_custom_subdomain_cookie_topology_and_third_party_cookie_restriction(tmp_path: Path) -> None:
+    """Verify separated host-only HttpOnly refresh cookie + apex CSRF cookie under custom subdomains."""
+    from http.cookies import SimpleCookie
+
+    # Public suffix sharing (.onrender.com) is explicitly prohibited
+    for bad_domain in ("onrender.com", ".onrender.com", "vercel.app", "localhost"):
+        with pytest.raises(ValidationError):
+            Settings(auth_csrf_cookie_domain=bad_domain, _env_file=None)
+        with pytest.raises(ValidationError):
+            Settings(auth_cookie_domain=bad_domain, _env_file=None)
+
+    db_url = f"sqlite:///{tmp_path / 'subdomain_auth.db'}"
+    settings = Settings(
+        env="test",
+        database_url=db_url,
+        cors_origins=["https://app.aira.example"],
+        auth_cookie_secure=True,
+        auth_cookie_samesite="lax",
+        auth_cookie_domain=None,
+        auth_csrf_cookie_domain="aira.example",
+        jwt_secret="subdomain-test-jwt-secret-key-at-least-32-chars",
+        _env_file=None,
+    )
+    app = create_app(settings=settings)
+    base_api_url = "https://api.aira.example"
+
+    def _parse_set_cookies(headers: list[str]) -> dict[str, dict[str, object]]:
+        parsed: dict[str, dict[str, object]] = {}
+        for hdr in headers:
+            jar = SimpleCookie()
+            jar.load(hdr)
+            for key, morsel in jar.items():
+                parsed[key] = {
+                    "value": morsel.value,
+                    "domain": morsel["domain"],
+                    "path": morsel["path"],
+                    "httponly": "httponly" in hdr.lower(),
+                    "secure": "secure" in hdr.lower(),
+                    "samesite": morsel["samesite"],
+                    "max_age": morsel["max-age"],
+                }
+        return parsed
+
+    with TestClient(app, base_url=base_api_url) as client:
+        # 1. Registration sets host-only HttpOnly refresh cookie on api.aira.example
+        #    and JS-readable CSRF cookie scoped to Domain=aira.example (shared with app.aira.example)
+        reg = client.post(
+            "/api/v1/auth/register",
+            headers={"Origin": "https://app.aira.example"},
+            json={
+                "email": "subdomain-user@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+                "display_name": "Subdomain User",
+            },
+        )
+        assert reg.status_code == 201
+        reg_cookies = _parse_set_cookies(reg.headers.get_list("set-cookie"))
+
+        refresh_meta = reg_cookies[settings.auth_cookie_name]
+        assert refresh_meta["httponly"] is True
+        assert refresh_meta["secure"] is True
+        assert str(refresh_meta["samesite"]).lower() == "lax"
+        assert refresh_meta["path"] == "/api/v1/auth"
+        assert refresh_meta["domain"] == ""  # Strictly host-only on api.aira.example
+
+        csrf_meta = reg_cookies[settings.auth_csrf_cookie_name]
+        assert csrf_meta["httponly"] is False  # Readable by document.cookie on app.aira.example
+        assert csrf_meta["secure"] is True
+        assert str(csrf_meta["samesite"]).lower() == "lax"
+        assert csrf_meta["path"] == "/"
+        assert csrf_meta["domain"] == "aira.example"
+
+        # 2. Simulate browser with third-party cookies blocked:
+        #    app.aira.example (eTLD+1 == aira.example == api.aira.example) is first-party same-site,
+        #    so SameSite=Lax cookies are sent on fetch to api.aira.example and document.cookie reads CSRF cookie.
+        client.cookies.clear()
+        login_res = client.post(
+            "/api/v1/auth/login",
+            headers={"Origin": "https://app.aira.example"},
+            json={
+                "email": "subdomain-user@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+            },
+        )
+        assert login_res.status_code == 200
+        login_cookies = _parse_set_cookies(login_res.headers.get_list("set-cookie"))
+        refresh_1 = str(login_cookies[settings.auth_cookie_name]["value"])
+        csrf_1 = str(login_cookies[settings.auth_csrf_cookie_name]["value"])
+
+        # Untrusted cross-site Origin rejected even with CSRF cookie
+        client.cookies.clear()
+        client.cookies.set(settings.auth_cookie_name, refresh_1, path="/api/v1/auth")
+        client.cookies.set(
+            settings.auth_csrf_cookie_name, csrf_1, domain="aira.example", path="/"
+        )
+        evil_refresh = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "https://evil.example", "X-CSRF-Token": csrf_1},
+        )
+        assert evil_refresh.status_code == 403
+        assert evil_refresh.json()["code"] == "csrf_origin_invalid"
+
+        # 3. Browser reload / silent session restore via /refresh with app.aira.example Origin + CSRF
+        restored = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "https://app.aira.example", "X-CSRF-Token": csrf_1},
+        )
+        assert restored.status_code == 200
+        restored_cookies = _parse_set_cookies(restored.headers.get_list("set-cookie"))
+        refresh_2 = str(restored_cookies[settings.auth_cookie_name]["value"])
+        csrf_2 = str(restored_cookies[settings.auth_csrf_cookie_name]["value"])
+        access_2 = restored.json()["access_token"]
+        assert refresh_2 != refresh_1
+        assert csrf_2 != csrf_1
+        assert (
+            client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {access_2}"}).status_code
+            == 200
+        )
+
+        # 4. Logout clears BOTH host-only refresh cookie and apex-scoped CSRF cookie cleanly
+        client.cookies.clear()
+        client.cookies.set(settings.auth_cookie_name, refresh_2, path="/api/v1/auth")
+        client.cookies.set(
+            settings.auth_csrf_cookie_name, csrf_2, domain="aira.example", path="/"
+        )
+        logout_res = client.post(
+            "/api/v1/auth/logout",
+            headers={"Origin": "https://app.aira.example", "X-CSRF-Token": csrf_2},
+        )
+        assert logout_res.status_code == 204
+        cleared = _parse_set_cookies(logout_res.headers.get_list("set-cookie"))
+        assert cleared[settings.auth_cookie_name]["domain"] == ""
+        assert cleared[settings.auth_cookie_name]["path"] == "/api/v1/auth"
+        assert cleared[settings.auth_csrf_cookie_name]["domain"] == "aira.example"
+        assert cleared[settings.auth_csrf_cookie_name]["path"] == "/"
+
+        # 5. Re-login and verify /logout-all invalidates both active access JWT and refresh sessions
+        client.cookies.clear()
+        login_2 = client.post(
+            "/api/v1/auth/login",
+            headers={"Origin": "https://app.aira.example"},
+            json={
+                "email": "subdomain-user@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+            },
+        )
+        assert login_2.status_code == 200
+        access_3 = login_2.json()["access_token"]
+        cookies_3 = _parse_set_cookies(login_2.headers.get_list("set-cookie"))
+        refresh_3 = str(cookies_3[settings.auth_cookie_name]["value"])
+        csrf_3 = str(cookies_3[settings.auth_csrf_cookie_name]["value"])
+
+        assert (
+            client.post(
+                "/api/v1/auth/logout-all",
+                headers={"Origin": "https://app.aira.example", "Authorization": f"Bearer {access_3}"},
+            ).status_code
+            == 204
+        )
+        assert (
+            client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {access_3}"}).status_code
+            == 401
+        )
+        client.cookies.clear()
+        client.cookies.set(settings.auth_cookie_name, refresh_3, path="/api/v1/auth")
+        client.cookies.set(
+            settings.auth_csrf_cookie_name, csrf_3, domain="aira.example", path="/"
+        )
+        assert (
+            client.post(
+                "/api/v1/auth/refresh",
+                headers={"Origin": "https://app.aira.example", "X-CSRF-Token": csrf_3},
+            ).status_code
+            == 401
+        )

@@ -28,14 +28,15 @@ def test_settings_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AIRA_ENV", "production")
     monkeypatch.setenv("AIRA_LOG_LEVEL", "debug")
     monkeypatch.setenv("AIRA_CORS_ORIGINS", "https://aira.example.com, https://app.aira.example.com")
-    monkeypatch.setenv("AIRA_DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setenv("AIRA_DATABASE_URL", "postgres://aira_user:secret@db.internal:5432/aira")
     monkeypatch.setenv("GEMINI_API_KEY", "test-secret-value")
 
     settings = Settings(_env_file=None)
     assert settings.env == "production"
     assert settings.log_level == "DEBUG"
     assert settings.cors_origins == ["https://aira.example.com", "https://app.aira.example.com"]
-    assert settings.database_url == "sqlite:///:memory:"
+    assert settings.database_url == "postgresql+psycopg://aira_user:secret@db.internal:5432/aira"
+    assert settings.is_postgresql is True
     assert settings.gemini_api_key is not None
     assert "test-secret-value" not in repr(settings)
 

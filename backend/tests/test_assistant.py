@@ -867,7 +867,7 @@ def test_http_route_ask_aira_success_and_fallback_and_errors(tmp_path) -> None:
         assert r_unconf.json()["mode"] == "deterministic_fallback"
 
 
-def test_assistant_production_fail_closed_and_gateway_guard(tmp_path) -> None:
+def test_assistant_production_fail_closed_and_gateway_guard(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     from pydantic import ValidationError
     from app.main import create_app
 
@@ -878,7 +878,7 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path) -> None:
     with pytest.raises(ValidationError, match="AIRA_ASSISTANT_GATEWAY_TOKEN"):
         Settings(
             env="production",
-            database_url=f"sqlite:///{tmp_path / 'bad_gateway.db'}",
+            database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
             gemini_public_access_mode="upstream_gateway_enforced",
             assistant_gateway_token="too-short",
             _env_file=None,
@@ -888,7 +888,7 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path) -> None:
     #    with 503 even when GEMINI_API_KEY is present, preventing anonymous Gemini spend
     prod_disabled = Settings(
         env="production",
-        database_url=f"sqlite:///{tmp_path / 'prod_disabled.db'}",
+        database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
         gemini_api_key=_TEST_GEMINI_SECRET,
         _env_file=None,
     )
@@ -908,15 +908,14 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path) -> None:
     #    - valid gateway token + valid Bearer -> 200 gemini_grounded
     from app.db.models import apply_phase5_migrations, apply_phase7_migrations
 
-    prod_db_url = f"sqlite:///{tmp_path / 'prod_gateway.db'}"
-    prod_engine = create_db_engine(prod_db_url)
-    apply_phase5_migrations(prod_engine)
-    apply_phase7_migrations(prod_engine)
-    prod_engine.dispose()
+    local_sqlite_engine = create_db_engine(f"sqlite:///{tmp_path / 'prod_gateway.db'}")
+    apply_phase5_migrations(local_sqlite_engine)
+    apply_phase7_migrations(local_sqlite_engine)
+    monkeypatch.setattr("app.main.create_db_engine", lambda _url: local_sqlite_engine)
 
     prod_gateway = Settings(
         env="production",
-        database_url=prod_db_url,
+        database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
         gemini_api_key=_TEST_GEMINI_SECRET,
         gemini_public_access_mode="upstream_gateway_enforced",
         assistant_gateway_token="gateway-secret-token-123456",

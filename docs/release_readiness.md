@@ -51,7 +51,9 @@ All production boundaries below are enforced in `backend/app/core/config.py`, `b
 | `AIRA_AUTH_CSRF_COOKIE_NAME` | `str` | `"aira_csrf_token"` | Readable double-submit CSRF cookie (`X-CSRF-Token`) |
 | `AIRA_AUTH_COOKIE_SECURE` | `bool \| null` | `null` (`true` in prod) | Cannot be `false` in production |
 | `AIRA_AUTH_COOKIE_SAMESITE` | `"lax" \| "strict" \| "none"` | `"lax"` | Refresh/CSRF cookie `SameSite` policy |
-| `AIRA_AUTH_COOKIE_DOMAIN` | `str \| null` | `null` | Optional cookie domain override |
+| `AIRA_AUTH_COOKIE_DOMAIN` | `str \| null` | `null` | Refresh cookie domain override (leave unset to stay host-only) |
+| `AIRA_AUTH_CSRF_COOKIE_DOMAIN` | `str \| null` | `null` | Separate apex domain for CSRF cookie under custom subdomains (PSL suffixes rejected) |
+| `AIRA_TRUSTED_PROXY_CIDRS` | comma-separated or JSON CIDRs | `[]` | Narrow proxy CIDRs allowed to supply `X-Forwarded-For` (`*` & `0.0.0.0/0` disallowed) |
 | `AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES` | `bool` | `false` | Set `true` (`403 email_verification_required`) once real email SaaS is wired |
 | `AIRA_EMAIL_VERIFICATION_TTL_HOURS` | `int` (`1..168`) | `24` | Email verification token expiry |
 | `AIRA_PASSWORD_RESET_TTL_MINUTES` | `int` (`5..120`) | `30` | Password reset token expiry |
@@ -142,26 +144,32 @@ The root [render.yaml](../render.yaml) Blueprint defines Aira's commercial Rende
 |---|---|---|---|---|
 | `aira-postgres` | PostgreSQL `16` / `basic-256mb` (`ipAllowList: []`) | Managed DB `aira` | Provisioned first; `AIRA_DATABASE_URL` wired via `fromDatabase` (`postgres://` normalized to `postgresql+psycopg://`) | Private network only |
 | `aira-redis` | Key Value / `starter` (`noeviction`, `ipAllowList: []`) | Managed Redis-compatible | `AIRA_REDIS_URL` wired via `fromService` | Private network only |
-| `aira-api` | Web Service (`runtime: python`, `PYTHON_VERSION: 3.12.7`, `plan: starter`) | `rootDir: backend` | Build: `pip install -r requirements.txt` • Pre-deploy: `alembic upgrade head` • Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips='*'` | `healthCheckPath: /api/v1/ready` |
+| `aira-api` | Web Service (`runtime: python`, `PYTHON_VERSION: 3.12.7`, `plan: starter`) | `rootDir: backend` | Build: `pip install -r requirements.txt` • Pre-deploy: `alembic upgrade head` • Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips="127.0.0.1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16"` | `healthCheckPath: /api/v1/ready` |
 | `aira-web` | Static Site (`runtime: static`, `NODE_VERSION: 22`) | `staticPublishPath: dist` | `SKIP_INSTALL_DEPS=true`, Build: `npm ci && npm run build` | Rewrite `/* -> /index.html` |
 
 ### Blueprint Deployment & Manual Dashboard Variables
 
-1. **Sync Blueprint:** Create a new Blueprint in Render from this repository (`main` branch).
-2. **Enter Manual (`sync: false`) Environment Variables in Render Dashboard:**
+1. **Choose Domain Topology (`.onrender.com` Public Suffix Constraint):**
+   - Because `*.onrender.com` sits on the browser Public Suffix List, browsers forbid `Domain=onrender.com`, frontend JS on `aira-web.onrender.com` cannot read a host-only `aira_csrf_token` cookie set by `aira-api.onrender.com`, and third-party cookie restrictions block cross-site cookies between separate `.onrender.com` hosts.
+   - **Supported Render Production Topology (Custom Apex Subdomains — Recommended):** Bind custom domains under a single domain you control, such as `https://app.<your-domain>` (`aira-web`) and `https://api.<your-domain>` (`aira-api`). Keep `AIRA_AUTH_COOKIE_DOMAIN` unset (so `HttpOnly` `aira_refresh_token` remains strictly host-only on `api.<your-domain>`) and set `AIRA_AUTH_CSRF_COOKIE_DOMAIN="<your-domain>"` so `document.cookie` on `app.<your-domain>` reads `aira_csrf_token` while requests stay first-party same-site (`SameSite=Lax; Secure`), working cleanly even with third-party cookies disabled.
+   - **Alternative Topology (Same-Origin API Proxy):** Route `https://app.<your-domain>/api/*` to `aira-api` through a same-origin reverse proxy and leave both `AIRA_AUTH_COOKIE_DOMAIN` and `AIRA_AUTH_CSRF_COOKIE_DOMAIN` unset (both host-only `SameSite=Lax; Secure`).
+2. **Sync Blueprint:** Create the Blueprint in Render from `main` ([render.yaml](../render.yaml)).
+3. **Enter Manual (`sync: false`) Environment Variables in Render Dashboard:**
    - **On `aira-api`:**
-     - `AIRA_CORS_ORIGINS`: Exact HTTPS origin(s) of the deployed frontend (e.g., `https://aira-web.onrender.com`, comma-separated; never `*`).
+     - `AIRA_CORS_ORIGINS`: Exact HTTPS origin(s) of the deployed frontend (e.g., `https://app.aira.example.com`, comma-separated; never `*`).
+     - `AIRA_AUTH_CSRF_COOKIE_DOMAIN`: Apex domain (e.g., `aira.example.com`) for separated custom subdomains, or empty if serving `/api/*` through a same-origin proxy (`onrender.com` / public suffixes are rejected at startup).
      - `DATA_GOV_IN_API_KEY`: Optional server-only CPCB API key (leave empty to keep station feed `unconfigured`).
      - `OPENAQ_API_KEY`: Optional server-only OpenAQ v3 key.
      - `GEMINI_API_KEY`: Leave empty until gateway controls, budget alerts, and legal review are ready.
      - `AIRA_ASSISTANT_GATEWAY_TOKEN`: Required (`>=16` chars) only when enabling `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`.
    - **On `aira-web`:**
-     - `VITE_API_BASE_URL`: Exact HTTPS base URL of `aira-api` (e.g., `https://aira-api.onrender.com`), then trigger a Static Site rebuild (`npm ci && npm run build`) so Vite embeds the target URL cleanly.
-3. **Production Security & Cookie Notes:**
-   - Default `AIRA_AUTH_COOKIE_SAMESITE="none"` + `AIRA_AUTH_COOKIE_SECURE="true"` supports cross-origin refresh/logout cookies across `.onrender.com` domains alongside strict `Origin` + `X-CSRF-Token` validation; switch to `"lax"` when serving frontend and API under the same custom registrable domain.
+     - `VITE_API_BASE_URL`: Exact HTTPS base URL of `aira-api` (e.g., `https://api.aira.example.com` or same-origin URL), then trigger a Static Site rebuild (`npm ci && npm run build`) so Vite embeds the target URL cleanly.
+4. **Production Security, Proxy & Database Enforcement:**
+   - `AIRA_AUTH_COOKIE_SAMESITE="lax"` + `AIRA_AUTH_COOKIE_SECURE="true"` operates in first-party same-site mode; public suffix cookie domains (`.onrender.com`, `vercel.app`, etc.) fail `Settings` validation.
+   - Uvicorn `--forwarded-allow-ips` and `AIRA_TRUSTED_PROXY_CIDRS` trust only narrow internal proxy CIDRs (`127.0.0.1/32`, `10.0.0.0/8`, `100.64.0.0/10`, `172.16.0.0/12`, `192.168.0.0/16` — wildcards `*` and `0.0.0.0/0` are rejected). `extract_client_key()` ignores forwarded headers from untrusted peers, walks `X-Forwarded-For` right-to-left over trusted hops stopping on malformed entries, and refuses forged client-IP header overrides.
    - `AIRA_GEMINI_PUBLIC_ACCESS_MODE` stays `"disabled"` (`503`) and `AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES` remains `"false"` until gateway quotas and a real transactional `EmailProvider` are configured.
    - Production `aira-web` builds (`import.meta.env.PROD`) enforce `"live"` mode via `isProductionDemoDisabled()` and never silently fall back to sample fixtures.
-   - `create_app()` fails startup if `AIRA_DATABASE_URL` is omitted or targets default local SQLite (`sqlite:///./data/aira.db`).
+   - **Strict PostgreSQL requirement:** `Settings(env="production")` and `create_app()` both unconditionally require `settings.is_postgresql` and reject **all** SQLite URLs (default, alternate paths, `:memory:`) as well as unsupported database schemes and malformed URLs.
 
 ### Deployment Verification & Safe Recovery
 

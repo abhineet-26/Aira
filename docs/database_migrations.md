@@ -18,7 +18,7 @@ This document describes Aira's database engine configuration, Alembic migration 
 
 ## 2. Production Schema Management & Render Migration Rules
 
-- **No runtime DDL or SQLite fallback in production:** `backend/app/main.py` skips `init_db()` (`Base.metadata.create_all()`) whenever `AIRA_ENV="production"` and refuses to start if `AIRA_DATABASE_URL` is omitted or targets default local SQLite (`sqlite:///./data/aira.db`).
+- **No runtime DDL or SQLite fallback in production:** `backend/app/main.py` skips `init_db()` (`Base.metadata.create_all()`) whenever `AIRA_ENV="production"`, and both `Settings` and `create_app()` unconditionally enforce `settings.is_postgresql` (rejecting all SQLite URLs, malformed URIs, and unsupported database schemes).
 - **Pre-deploy migration gating (`render.yaml`):** On Render (`aira-api`), `preDeployCommand: alembic upgrade head` executes in a single step after building `backend/requirements.txt` and before switching traffic to the new container instances. Any failed migration aborts the deploy rather than serving with an incompatible schema.
 - **Zero per-worker auto-migration:** Multi-worker Uvicorn processes (`--workers 2`) must never run Alembic concurrently at startup.
 - **Safe rollback & recovery:** Do **not** rely on blind `alembic downgrade` in production after destructive data/column changes. Always verify forward/backward transitions (`alembic upgrade head`, `alembic downgrade base`) in CI against PostgreSQL 16 first, take a managed PostgreSQL snapshot / Point-in-Time Recovery (PITR) checkpoint before destructive releases, and recover from failed or destructive schema deployments by redeploying the matching code revision or restoring the PostgreSQL snapshot/PITR point.

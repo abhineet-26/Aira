@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import ipaddress
 
 from fastapi import Depends, Request, status
 from sqlalchemy.orm import Session
@@ -61,10 +62,76 @@ def get_email_provider(request: Request) -> EmailProvider:
     return MetadataOnlyEmailProvider()
 
 
+def _parse_ip_candidate(raw: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Parse an exact IPv4/IPv6 address (with optional port or IPv6 brackets), failing closed."""
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("["):
+        end = cleaned.find("]")
+        if end <= 1:
+            return None
+        rest = cleaned[end + 1 :]
+        if rest and (not rest.startswith(":") or not rest[1:].isdigit()):
+            return None
+        cleaned = cleaned[1:end]
+    elif cleaned.count(":") == 1:
+        host, port = cleaned.rsplit(":", 1)
+        if not port.isdigit():
+            return None
+        cleaned = host
+    try:
+        return ipaddress.ip_address(cleaned)
+    except ValueError:
+        return None
+
+
+def _is_trusted_proxy(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    trusted_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network],
+) -> bool:
+    return any(ip_obj in net for net in trusted_networks)
+
+
 def extract_client_key(request: Request) -> str:
+    """Resolve a validated non-spoofable client IP for rate-limit bucketing."""
     client = request.client
-    host = client.host if client and client.host else "unknown"
-    return host
+    raw_peer = client.host if client and client.host else None
+    if raw_peer == "testclient":
+        return "testclient"
+    peer_ip = _parse_ip_candidate(raw_peer)
+    if peer_ip is None:
+        return "invalid-client" if raw_peer and raw_peer.strip() else "unknown"
+
+    settings = getattr(request.app.state, "settings", None)
+    raw_cidrs = getattr(settings, "trusted_proxy_cidrs", ()) if settings else ()
+    trusted_networks = [ipaddress.ip_network(c, strict=False) for c in raw_cidrs]
+    if not trusted_networks or not _is_trusted_proxy(peer_ip, trusted_networks):
+        # Ignore caller-controlled X-Forwarded-For / True-Client-IP / CF-Connecting-IP headers
+        return peer_ip.compressed
+
+    xff_values = request.headers.getlist("x-forwarded-for")
+    if not xff_values:
+        return peer_ip.compressed
+
+    tokens: list[str] = []
+    for header_val in xff_values:
+        tokens.extend(part.strip() for part in header_val.split(","))
+
+    last_trusted_proxy: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
+    for token in reversed(tokens):
+        parsed_ip = _parse_ip_candidate(token)
+        if parsed_ip is None:
+            # Stop right-to-left traversal on malformed entry; never read unverified left values
+            return (last_trusted_proxy or peer_ip).compressed
+        if _is_trusted_proxy(parsed_ip, trusted_networks):
+            last_trusted_proxy = parsed_ip
+            continue
+        return parsed_ip.compressed
+
+    return (last_trusted_proxy or peer_ip).compressed
 
 
 def enforce_auth_rate_limit(request: Request) -> None:

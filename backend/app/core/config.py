@@ -1,11 +1,63 @@
 from functools import lru_cache
+import ipaddress
 import json
+import re
 from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.db.session import is_postgresql_database_url, normalize_database_url
+
+_PUBLIC_SUFFIX_COOKIE_DOMAINS = frozenset(
+    {
+        "onrender.com",
+        "herokuapp.com",
+        "vercel.app",
+        "netlify.app",
+        "pages.dev",
+        "fly.dev",
+        "github.io",
+    }
+)
+_COOKIE_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
+
+
+def _parse_string_list(value: object, *, field_name: str) -> list[str]:
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            parsed = json.loads(raw)
+            if not isinstance(parsed, list):
+                raise ValueError(f"{field_name} JSON must be a list")
+            return [str(item).strip() for item in parsed if str(item).strip()]
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    raise ValueError(f"{field_name} must be a comma-separated string or list")
+
+
+def _validate_cookie_domain(value: str | None, *, field_name: str) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip().lower().lstrip(".")
+    if not cleaned:
+        return None
+    if cleaned in _PUBLIC_SUFFIX_COOKIE_DOMAINS or any(
+        cleaned.endswith(f".{suffix}") and cleaned == suffix
+        for suffix in _PUBLIC_SUFFIX_COOKIE_DOMAINS
+    ):
+        raise ValueError(
+            f"{field_name} cannot target public suffix '{cleaned}'; use custom subdomains "
+            "or a same-origin API proxy."
+        )
+    if not _COOKIE_DOMAIN_RE.fullmatch(cleaned):
+        raise ValueError(
+            f"{field_name} must be a valid multi-label domain (no scheme, port, or path)."
+        )
+    return cleaned
 
 
 class Settings(BaseSettings):
@@ -49,6 +101,8 @@ class Settings(BaseSettings):
     auth_cookie_secure: bool | None = None
     auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     auth_cookie_domain: str | None = None
+    auth_csrf_cookie_domain: str | None = None
+    trusted_proxy_cidrs: Annotated[list[str], NoDecode] = Field(default_factory=list)
     require_verified_email_for_writes: bool = False
     email_verification_ttl_hours: int = Field(default=24, ge=1, le=168)
     password_reset_ttl_minutes: int = Field(default=30, ge=5, le=120)
@@ -94,19 +148,7 @@ class Settings(BaseSettings):
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: object) -> list[str]:
-        if isinstance(value, str):
-            raw = value.strip()
-            if not raw:
-                return []
-            if raw.startswith("["):
-                parsed = json.loads(raw)
-                if not isinstance(parsed, list):
-                    raise ValueError("AIRA_CORS_ORIGINS JSON must be a list of origins")
-                return [str(item).strip() for item in parsed if str(item).strip()]
-            return [item.strip() for item in raw.split(",") if item.strip()]
-        if isinstance(value, list):
-            return [str(item).strip() for item in value if str(item).strip()]
-        raise ValueError("AIRA_CORS_ORIGINS must be a comma-separated string or list")
+        return _parse_string_list(value, field_name="AIRA_CORS_ORIGINS")
 
     @field_validator("cors_origins")
     @classmethod
@@ -115,13 +157,43 @@ class Settings(BaseSettings):
             raise ValueError("Wildcard '*' CORS origin is disallowed; specify explicit origins.")
         return origins
 
+    @field_validator("auth_cookie_domain")
+    @classmethod
+    def validate_auth_cookie_domain(cls, value: str | None) -> str | None:
+        return _validate_cookie_domain(value, field_name="AIRA_AUTH_COOKIE_DOMAIN")
+
+    @field_validator("auth_csrf_cookie_domain")
+    @classmethod
+    def validate_auth_csrf_cookie_domain(cls, value: str | None) -> str | None:
+        return _validate_cookie_domain(value, field_name="AIRA_AUTH_CSRF_COOKIE_DOMAIN")
+
+    @field_validator("trusted_proxy_cidrs", mode="before")
+    @classmethod
+    def parse_trusted_proxy_cidrs(cls, value: object) -> list[str]:
+        return _parse_string_list(value, field_name="AIRA_TRUSTED_PROXY_CIDRS")
+
+    @field_validator("trusted_proxy_cidrs")
+    @classmethod
+    def validate_trusted_proxy_cidrs(cls, cidrs: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for entry in cidrs:
+            if entry == "*":
+                raise ValueError("Wildcard '*' is disallowed in AIRA_TRUSTED_PROXY_CIDRS.")
+            try:
+                net = ipaddress.ip_network(entry, strict=False)
+            except ValueError as exc:
+                raise ValueError(f"Invalid CIDR '{entry}' in AIRA_TRUSTED_PROXY_CIDRS.") from exc
+            if net.prefixlen == 0:
+                raise ValueError(
+                    f"Overly broad network '{entry}' is disallowed in AIRA_TRUSTED_PROXY_CIDRS."
+                )
+            normalized.append(str(net))
+        return normalized
+
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
-        cleaned = normalize_database_url(value)
-        if not cleaned:
-            raise ValueError("AIRA_DATABASE_URL cannot be empty")
-        return cleaned
+        return normalize_database_url(value)
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> "Settings":
@@ -169,13 +241,10 @@ class Settings(BaseSettings):
                     )
             if self.auth_cookie_secure is False:
                 raise ValueError("AIRA_AUTH_COOKIE_SECURE cannot be false in production.")
-            if (
-                "database_url" in self.model_fields_set
-                and self.database_url.strip() == "sqlite:///./data/aira.db"
-            ):
+            if not self.is_postgresql:
                 raise ValueError(
-                    "Default local SQLite database URL cannot be used in production; "
-                    "configure AIRA_DATABASE_URL to PostgreSQL."
+                    "AIRA_ENV='production' requires a PostgreSQL AIRA_DATABASE_URL; "
+                    "SQLite and ephemeral local databases are prohibited in production."
                 )
         if self.auth_cookie_samesite == "none" and not self.effective_auth_cookie_secure:
             raise ValueError(

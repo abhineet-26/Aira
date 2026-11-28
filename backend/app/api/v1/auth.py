@@ -57,7 +57,7 @@ def _set_auth_cookies(
         httponly=False,
         secure=settings.effective_auth_cookie_secure,
         samesite=settings.auth_cookie_samesite,
-        domain=settings.auth_cookie_domain,
+        domain=settings.auth_csrf_cookie_domain or settings.auth_cookie_domain,
         path="/",
     )
 
@@ -70,7 +70,7 @@ def _clear_auth_cookies(response: Response, *, settings: Settings) -> None:
     )
     response.delete_cookie(
         key=settings.auth_csrf_cookie_name,
-        domain=settings.auth_cookie_domain,
+        domain=settings.auth_csrf_cookie_domain or settings.auth_cookie_domain,
         path="/",
     )
 

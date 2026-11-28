@@ -736,14 +736,14 @@ def test_impact_api_fails_closed_in_production(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="authenticated ownership"):
         Settings(
             env="production",
-            database_url=f"sqlite:///{tmp_path / 'unsafe_prod.db'}",
+            database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
             enable_unauthenticated_impact_api=True,
             _env_file=None,
         )
 
     prod_settings = Settings(
         env="production",
-        database_url=f"sqlite:///{tmp_path / 'safe_prod.db'}",
+        database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
         _env_file=None,
     )
     prod_app = create_app(settings=prod_settings)
