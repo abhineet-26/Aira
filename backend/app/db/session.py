@@ -1,0 +1,82 @@
+from collections.abc import Iterator
+import logging
+from pathlib import Path
+
+from fastapi import Request
+from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.db.base import Base
+
+logger = logging.getLogger("aira.db")
+
+
+def _ensure_sqlite_directory(database_url: str) -> None:
+    """Create the parent directory for file-backed SQLite databases if missing."""
+    url = make_url(database_url)
+    if not url.drivername.startswith("sqlite"):
+        return
+    db_path = url.database
+    if not db_path or db_path == ":memory:":
+        return
+    Path(db_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+
+
+def create_db_engine(database_url: str) -> Engine:
+    """Build a SQLAlchemy Engine configured appropriately for SQLite or other backends."""
+    url = make_url(database_url)
+    engine_kwargs: dict[str, object] = {"pool_pre_ping": True}
+
+    if url.drivername.startswith("sqlite"):
+        _ensure_sqlite_directory(database_url)
+        engine_kwargs["connect_args"] = {"check_same_thread": False}
+        if not url.database or url.database == ":memory:":
+            engine_kwargs["poolclass"] = StaticPool
+
+    engine = create_engine(database_url, **engine_kwargs)
+
+    if url.drivername.startswith("sqlite"):
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_pragmas(dbapi_connection: object, _connection_record: object) -> None:
+            cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+    return engine
+
+
+def create_session_factory(engine: Engine) -> sessionmaker[Session]:
+    """Create a configured SQLAlchemy sessionmaker bound to the given engine."""
+    return sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
+
+
+def init_db(engine: Engine) -> None:
+    """Create registered schema tables safely (idempotent for existing tables)."""
+    Base.metadata.create_all(bind=engine)
+
+
+def check_db_ready(engine: Engine) -> bool:
+    """Verify database connectivity with a lightweight SELECT 1 probe."""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return True
+    except SQLAlchemyError as exc:
+        logger.warning("Database readiness check failed: %s", exc.__class__.__name__)
+        return False
+
+
+def get_db(request: Request) -> Iterator[Session]:
+    """FastAPI dependency yielding a scoped SQLAlchemy session per request."""
+    session_factory: sessionmaker[Session] = request.app.state.session_factory
+    session = session_factory()
+    try:
+        yield session
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()

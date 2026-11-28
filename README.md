@@ -4,6 +4,8 @@ A calm, botanical-minimalist web companion that helps households interpret local
 
 ## Setup
 
+### Frontend (React + Vite)
+
 ```bash
 npm install
 npm run dev
@@ -14,6 +16,30 @@ For production builds:
 ```bash
 npm run build
 ```
+
+### Backend (Python + FastAPI)
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+Run backend tests:
+
+```bash
+cd backend
+source .venv/bin/activate
+pytest
+```
+
+Copy `.env.example` to `.env` when configuring local environment overrides (`AIRA_ENV`, `AIRA_LOG_LEVEL`, `AIRA_CORS_ORIGINS`, `AIRA_DATABASE_URL`, `GEMINI_API_KEY`).
+
+#### Phase 1 System Endpoints
+- `GET /api/v1/health` — Process liveness check.
+- `GET /api/v1/ready` — Readiness check verifying SQLite connectivity.
 
 ## Implemented Screens
 
