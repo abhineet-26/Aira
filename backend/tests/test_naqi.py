@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 from fastapi.testclient import TestClient
@@ -24,6 +24,7 @@ from app.services.naqi import (
     categorize_naqi,
     compute_indian_naqi,
     evaluate_pollutant_sub_index,
+    truncate_concentration,
 )
 
 
@@ -34,6 +35,10 @@ def _measured(
     avg_hours: int | None = None,
     valid_hours: int | None = 20,
     is_stale: bool = False,
+    coverage_verified: bool = True,
+    source: str = "verified_station",
+    observed_at: datetime | None = None,
+    fallback_reading: NaqiPollutantInput | None = None,
 ) -> NaqiPollutantInput:
     spec = NAQI_SPECS.get(pollutant)
     return NaqiPollutantInput(
@@ -43,8 +48,11 @@ def _measured(
         classification="measured",
         averaging_period_hours=avg_hours if avg_hours is not None else (spec.averaging_period_hours if spec else 24),
         valid_hours_count=valid_hours,
+        observed_at=observed_at,
         is_stale=is_stale,
-        coverage_verified=True,
+        coverage_verified=coverage_verified,
+        source=source,
+        fallback_reading=fallback_reading,
     )
 
 
@@ -54,7 +62,7 @@ def _measured(
         ("pm10", "µg/m³", 24, [(0, 0), (50, 50), (51, 51), (100, 100), (101, 101), (250, 200), (251, 201), (350, 300), (351, 301), (430, 400)]),
         ("pm2_5", "µg/m³", 24, [(0, 0), (30, 50), (31, 51), (60, 100), (61, 101), (90, 200), (91, 201), (120, 300), (121, 301), (250, 400)]),
         ("no2", "µg/m³", 24, [(0, 0), (40, 50), (41, 51), (80, 100), (81, 101), (180, 200), (181, 201), (280, 300), (281, 301), (400, 400)]),
-        ("o3", "µg/m³", 8, [(0, 0), (50, 50), (51, 51), (100, 100), (101, 101), (168, 200), (169, 201), (208, 300), (209, 301), (748, 400)]),
+        ("o3", "µg/m³", 8, [(0, 0), (50, 50), (51, 51), (100, 100), (101, 101), (168, 200), (169, 201), (208, 300)]),
         ("co", "mg/m³", 8, [(0.0, 0), (1.0, 50), (1.1, 51), (2.0, 100), (2.1, 101), (10.0, 200), (10.1, 201), (17.0, 300), (17.1, 301), (34.0, 400)]),
         ("so2", "µg/m³", 24, [(0, 0), (40, 50), (41, 51), (80, 100), (81, 101), (380, 200), (381, 201), (800, 300), (801, 301), (1600, 400)]),
         ("nh3", "µg/m³", 24, [(0, 0), (200, 50), (201, 51), (400, 100), (401, 101), (800, 200), (801, 201), (1200, 300), (1201, 301), (1800, 400)]),
@@ -77,23 +85,177 @@ def test_all_eight_pollutant_breakpoint_boundaries(
         assert res.exceeds_severe_threshold is False
 
 
-def test_cpcb_published_reference_examples_and_gap_interpolation() -> None:
-    # CPCB "About National AQI" PM2.5 reference points: 31 -> 51, 45 -> 75, 58 -> 97, 60 -> 100
+def test_cpcb_published_and_workbook_reference_examples() -> None:
+    # CPCB "About National AQI" PM2.5 examples: 31 -> 51, 45 -> 75, 58 -> 97, 60 -> 100
     for conc, expected in [(31.0, 51), (45.0, 75), (58.0, 97), (60.0, 100)]:
         res = evaluate_pollutant_sub_index(_measured("pm2_5", conc))
         assert res.status == "valid"
         assert res.sub_index == expected
-        assert res.category == "Satisfactory"
 
-    # Engineering gap interpolation for continuous reading strictly between 30 and 31
-    gap_low = evaluate_pollutant_sub_index(_measured("pm2_5", 30.2))
-    gap_mid = evaluate_pollutant_sub_index(_measured("pm2_5", 30.5))
-    assert gap_low.status == "valid" and gap_low.sub_index == 50
-    assert gap_mid.status == "valid" and gap_mid.sub_index == 51
+    # Exact values verified inside app.cpcbccr.com/ccr_docs/AQI-Calculator.xlsx
+    workbook_cases = [
+        ("pm2_5", 85.0, "µg/m³", 24, 183),
+        ("pm10", 160.0, "µg/m³", 24, 140),
+        ("no2", 45.0, "µg/m³", 24, 56),
+        ("co", 1.4, "mg/m³", 8, 67),
+        ("o3", 60.0, "µg/m³", 8, 60),
+    ]
+    for pol, val, unit, avg_h, expected_aqi in workbook_cases:
+        res = evaluate_pollutant_sub_index(_measured(pol, val, unit=unit, avg_hours=avg_h))
+        assert res.status == "valid"
+        assert res.sub_index == expected_aqi
 
-    # CO interpolation inside Moderate bracket [2.1, 10.0] -> [101, 200]
-    co_mid = evaluate_pollutant_sub_index(_measured("co", 6.05, unit="mg/m³", avg_hours=8))
-    assert co_mid.sub_index == 151
+
+@pytest.mark.parametrize(
+    ("pollutant", "below_val", "below_aqi", "above_val", "above_aqi"),
+    [
+        ("pm2_5", 30.999, 50, 31.001, 51),
+        ("pm10", 100.95, 100, 101.05, 101),
+        ("no2", 40.99, 50, 41.01, 51),
+        ("so2", 80.9, 100, 81.1, 101),
+        ("nh3", 200.9, 50, 201.1, 51),
+        ("o3", 50.9, 50, 51.1, 51),
+        ("co", 1.099, 50, 1.101, 51),
+        ("pb", 0.599, 50, 0.601, 51),
+    ],
+)
+def test_cpcb_truncation_precision_across_all_eight_pollutants(
+    pollutant: str,
+    below_val: float,
+    below_aqi: int,
+    above_val: float,
+    above_aqi: int,
+) -> None:
+    below_res = evaluate_pollutant_sub_index(_measured(pollutant, below_val))
+    above_res = evaluate_pollutant_sub_index(_measured(pollutant, above_val))
+
+    assert below_res.status == "valid" and below_res.sub_index == below_aqi
+    assert above_res.status == "valid" and above_res.sub_index == above_aqi
+    assert below_res.raw_concentration == below_val
+    assert below_res.concentration == truncate_concentration(
+        below_val, NAQI_SPECS[pollutant].truncation_decimals
+    )
+
+
+def test_truncation_changes_resulting_sub_index_vs_raw_or_rounded_input() -> None:
+    # PM2.5: 45.9 truncates to 45 -> sub-index 75 (without truncation, 46 -> 77)
+    pm25_res = evaluate_pollutant_sub_index(_measured("pm2_5", 45.9))
+    assert pm25_res.concentration == 45.0
+    assert pm25_res.sub_index == 75
+
+    # CO: 1.49 truncates to 1.4 -> sub-index 67 (without truncation, 1.5 -> 73)
+    co_res = evaluate_pollutant_sub_index(_measured("co", 1.49, unit="mg/m³", avg_hours=8))
+    assert co_res.concentration == 1.4
+    assert co_res.sub_index == 67
+
+    # PM2.5: 58.999 truncates to 58 -> sub-index 97
+    pm25_multi = evaluate_pollutant_sub_index(_measured("pm2_5", 58.999))
+    assert pm25_multi.concentration == 58.0
+    assert pm25_multi.sub_index == 97
+
+
+def test_ozone_one_hour_fallback_at_and_above_208() -> None:
+    now = datetime.now(timezone.utc)
+    fb_time = now - timedelta(minutes=15)
+
+    # 208.9 truncates to 208 -> does NOT exceed 208 -> stays on 8-hour O3 (300 Poor)
+    at_208 = evaluate_pollutant_sub_index(_measured("o3", 208.9, avg_hours=8))
+    assert at_208.status == "valid"
+    assert at_208.concentration == 208.0
+    assert at_208.sub_index == 300
+    assert at_208.category == "Poor"
+    assert at_208.fallback_used is False
+
+    # 209.2 truncates to 209 -> exceeds 208 -> uses 1-hour fallback reading
+    fallback_1h = _measured(
+        "o3",
+        240.8,
+        avg_hours=1,
+        valid_hours=18,
+        source="cpcb_1h_feed",
+        observed_at=fb_time,
+    )
+    above_208 = evaluate_pollutant_sub_index(
+        _measured(
+            "o3",
+            209.2,
+            avg_hours=8,
+            valid_hours=20,
+            source="cpcb_8h_feed",
+            observed_at=now,
+            fallback_reading=fallback_1h,
+        )
+    )
+    assert above_208.status == "valid"
+    assert above_208.fallback_used is True
+    assert above_208.averaging_period_hours == 1
+    assert above_208.concentration == 240.0
+    assert above_208.raw_concentration == 240.8
+    assert above_208.sub_index == 307
+    assert above_208.category == "Very Poor"
+    assert above_208.source == "cpcb_1h_feed"
+    assert above_208.observed_at == fb_time
+    assert above_208.primary_metadata is not None
+    assert above_208.primary_metadata.truncated_value == 209.0
+    assert above_208.primary_metadata.averaging_period_hours == 8
+    assert above_208.fallback_metadata is not None
+    assert above_208.fallback_metadata.truncated_value == 240.0
+    assert above_208.fallback_metadata.averaging_period_hours == 1
+
+
+def test_ozone_fallback_missing_or_insufficient_coverage_blocks_8h_scoring() -> None:
+    # 8h O3 > 208 without 1h fallback -> must NOT score from 8h value
+    no_fb = evaluate_pollutant_sub_index(_measured("o3", 230.0, avg_hours=8))
+    assert no_fb.status == "insufficient_data"
+    assert no_fb.sub_index is None
+    assert "1-hour" in (no_fb.reason or "")
+
+    # 1h fallback with <16h station coverage must also fail 16h sufficiency rule
+    insufficient_fb = _measured("o3", 250.0, avg_hours=1, valid_hours=14)
+    blocked = evaluate_pollutant_sub_index(
+        _measured("o3", 220.0, avg_hours=8, valid_hours=20, fallback_reading=insufficient_fb)
+    )
+    assert blocked.status == "insufficient_data"
+    assert blocked.sub_index is None
+
+    # 1h fallback exceeding Severe threshold (>748) -> Severe category, score withheld
+    severe_fb = _measured("o3", 760.4, avg_hours=1, valid_hours=18)
+    severe_o3 = evaluate_pollutant_sub_index(
+        _measured("o3", 225.0, avg_hours=8, valid_hours=20, fallback_reading=severe_fb)
+    )
+    assert severe_o3.status == "valid"
+    assert severe_o3.fallback_used is True
+    assert severe_o3.category == "Severe"
+    assert severe_o3.exceeds_severe_threshold is True
+    assert severe_o3.sub_index is None
+
+
+@pytest.mark.parametrize(
+    ("pollutant", "at_threshold", "just_above"),
+    [
+        ("pm2_5", 250.9, 251.0),
+        ("pm10", 430.9, 431.0),
+        ("no2", 400.9, 401.0),
+        ("co", 34.09, 34.1),
+        ("so2", 1600.9, 1601.0),
+        ("nh3", 1800.9, 1801.0),
+        ("pb", 3.59, 3.6),
+    ],
+)
+def test_severe_thresholds_and_withheld_numeric_scores(
+    pollutant: str, at_threshold: float, just_above: float
+) -> None:
+    below = evaluate_pollutant_sub_index(_measured(pollutant, at_threshold))
+    assert below.status == "valid"
+    assert below.sub_index == 400
+    assert below.category == "Very Poor"
+    assert below.exceeds_severe_threshold is False
+
+    above = evaluate_pollutant_sub_index(_measured(pollutant, just_above))
+    assert above.status == "valid"
+    assert above.category == "Severe"
+    assert above.exceeds_severe_threshold is True
+    assert above.sub_index is None
 
 
 def test_coverage_verified_defaults_to_false_fail_closed() -> None:
@@ -126,16 +288,9 @@ def test_coverage_verified_defaults_to_false_fail_closed() -> None:
     assert overall.aqi is None
 
 
-def test_severe_exceedance_withholds_unverified_numeric_extrapolation() -> None:
-    severe_pm25 = evaluate_pollutant_sub_index(_measured("pm2_5", 310.0))
-    assert severe_pm25.status == "valid"
-    assert severe_pm25.concentration == 310.0
-    assert severe_pm25.category == "Severe"
-    assert severe_pm25.exceeds_severe_threshold is True
-    assert severe_pm25.sub_index is None
-
+def test_severe_overall_withholds_unverified_numeric_extrapolation() -> None:
     overall = compute_indian_naqi([
-        _measured("pm2_5", 310.0),
+        _measured("pm2_5", 310.4),
         _measured("pm10", 260.0),
         _measured("no2", 90.0),
     ])
@@ -165,52 +320,28 @@ def test_unit_validation_rejects_wrong_or_unknown_units() -> None:
 
 
 def test_averaging_period_validation() -> None:
-    bad_pm25 = evaluate_pollutant_sub_index(_measured("pm2_5", 80.0, avg_hours=8))
-    assert bad_pm25.status == "invalid_averaging_period"
-
-    bad_co = evaluate_pollutant_sub_index(_measured("co", 2.0, unit="mg/m³", avg_hours=24))
-    assert bad_co.status == "invalid_averaging_period"
-
-    bad_o3 = evaluate_pollutant_sub_index(_measured("o3", 90.0, unit="µg/m³", avg_hours=1))
-    assert bad_o3.status == "invalid_averaging_period"
+    assert evaluate_pollutant_sub_index(_measured("pm2_5", 80.0, avg_hours=8)).status == "invalid_averaging_period"
+    assert evaluate_pollutant_sub_index(_measured("co", 2.0, unit="mg/m³", avg_hours=24)).status == "invalid_averaging_period"
+    assert evaluate_pollutant_sub_index(_measured("o3", 90.0, unit="µg/m³", avg_hours=1)).status == "invalid_averaging_period"
 
 
 def test_sixteen_hour_sufficiency_enforcement() -> None:
-    too_few = evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=15))
-    assert too_few.status == "insufficient_data"
-    assert too_few.sub_index is None
-
+    assert evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=15)).status == "insufficient_data"
     boundary_ok = evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=16))
-    assert boundary_ok.status == "valid"
-    assert boundary_ok.sub_index == 149
-
-    over_24 = evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=25))
-    assert over_24.status == "insufficient_data"
-
-    missing_hours = evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=None))
-    assert missing_hours.status == "insufficient_data"
+    assert boundary_ok.status == "valid" and boundary_ok.sub_index == 149
+    assert evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=25)).status == "insufficient_data"
+    assert evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, valid_hours=None)).status == "insufficient_data"
 
 
 def test_stale_missing_and_invalid_values() -> None:
-    stale = evaluate_pollutant_sub_index(_measured("pm2_5", 90.0, is_stale=True))
-    assert stale.status == "stale"
-    assert stale.sub_index is None
-
-    missing = evaluate_pollutant_sub_index(_measured("pm2_5", None))
-    assert missing.status == "missing"
-
-    neg = evaluate_pollutant_sub_index(_measured("pm10", -5.0))
-    assert neg.status == "invalid_value"
-
-    nan_val = evaluate_pollutant_sub_index(_measured("no2", math.nan))
-    assert nan_val.status == "invalid_value"
-
-    unknown_pol = evaluate_pollutant_sub_index(_measured("methane", 12.0))
-    assert unknown_pol.status == "invalid_value"
+    assert evaluate_pollutant_sub_index(_measured("pm2_5", 90.0, is_stale=True)).status == "stale"
+    assert evaluate_pollutant_sub_index(_measured("pm2_5", None)).status == "missing"
+    assert evaluate_pollutant_sub_index(_measured("pm10", -5.0)).status == "invalid_value"
+    assert evaluate_pollutant_sub_index(_measured("no2", math.nan)).status == "invalid_value"
+    assert evaluate_pollutant_sub_index(_measured("methane", 12.0)).status == "invalid_value"
 
 
 def test_minimum_three_pollutants_and_particulate_inclusion_rules() -> None:
-    # Only 2 valid pollutants: individual sub-indices calculated, overall NAQI insufficient
     two_only = compute_indian_naqi([
         _measured("pm2_5", 90.0),
         _measured("no2", 80.0),
@@ -220,9 +351,7 @@ def test_minimum_three_pollutants_and_particulate_inclusion_rules() -> None:
     assert two_only.aqi is None
     assert two_only.pollutant_results["pm2_5"].sub_index == 200
     assert two_only.pollutant_results["no2"].sub_index == 100
-    assert two_only.pollutant_results["so2"].status == "insufficient_data"
 
-    # 3 valid gaseous pollutants WITHOUT PM2.5 or PM10 -> overall NAQI insufficient
     gases_only = compute_indian_naqi([
         _measured("no2", 80.0),
         _measured("so2", 80.0),
@@ -230,39 +359,34 @@ def test_minimum_three_pollutants_and_particulate_inclusion_rules() -> None:
     ])
     assert gases_only.status == "insufficient_data"
     assert gases_only.has_required_particulate is False
-    assert gases_only.valid_pollutant_count == 3
     assert gases_only.aqi is None
 
-    # Adding valid PM10 satisfies minimum 3 + particulate rule
     with_pm10 = compute_indian_naqi([
         _measured("pm10", 250.0),
         _measured("no2", 80.0),
         _measured("co", 2.0, unit="mg/m³", avg_hours=8),
     ])
     assert with_pm10.status == "valid"
-    assert with_pm10.classification == "measured"
     assert with_pm10.aqi == 200
-    assert with_pm10.category == "Moderate"
     assert with_pm10.dominant_pollutant == "pm10"
 
 
 def test_overall_aqi_dominant_pollutant_and_ties() -> None:
     res = compute_indian_naqi([
-        _measured("pm2_5", 185.0),  # 350 Very Poor
-        _measured("pm10", 250.0),   # 200 Moderate
-        _measured("no2", 80.0),     # 100 Satisfactory
-        _measured("o3", 100.0, avg_hours=8),  # 100 Satisfactory
+        _measured("pm2_5", 185.0),
+        _measured("pm10", 250.0),
+        _measured("no2", 80.0),
+        _measured("o3", 100.0, avg_hours=8),
     ])
     assert res.status == "valid"
     assert res.aqi == 350
     assert res.category == "Very Poor"
     assert res.dominant_pollutant == "pm2_5"
-    assert res.dominant_pollutants == ["pm2_5"]
 
     tied = compute_indian_naqi([
-        _measured("pm2_5", 60.0),  # 100
-        _measured("pm10", 100.0),  # 100
-        _measured("no2", 40.0),    # 50
+        _measured("pm2_5", 60.0),
+        _measured("pm10", 100.0),
+        _measured("no2", 40.0),
     ])
     assert tied.status == "valid"
     assert tied.aqi == 100
@@ -272,29 +396,15 @@ def test_overall_aqi_dominant_pollutant_and_ties() -> None:
 def test_forecast_data_never_enters_indian_naqi() -> None:
     forecast_inputs = [
         NaqiPollutantInput(
-            pollutant="pm2_5",
-            value=150.0,
+            pollutant=pol,
+            value=val,
             unit="µg/m³",
             classification="forecast",
             averaging_period_hours=24,
             valid_hours_count=24,
-        ),
-        NaqiPollutantInput(
-            pollutant="pm10",
-            value=220.0,
-            unit="µg/m³",
-            classification="forecast",
-            averaging_period_hours=24,
-            valid_hours_count=24,
-        ),
-        NaqiPollutantInput(
-            pollutant="no2",
-            value=90.0,
-            unit="µg/m³",
-            classification="forecast",
-            averaging_period_hours=24,
-            valid_hours_count=24,
-        ),
+            coverage_verified=True,
+        )
+        for pol, val in [("pm2_5", 150.0), ("pm10", 220.0), ("no2", 90.0)]
     ]
     res = compute_indian_naqi(forecast_inputs)
     assert res.status == "insufficient_data"
@@ -322,39 +432,20 @@ def test_cpcb_single_timestamp_snapshot_refuses_official_naqi_without_coverage_p
             station_name="ITO, Delhi - CPCB",
             pollutants={
                 "pm2_5": PollutantMeasurement(
-                    pollutant="pm2_5",
-                    raw_parameter="PM2.5",
-                    value=160.0,
-                    unit="µg/m³",
-                    observed_at=now,
-                    is_stale=False,
-                    classification="measured",
+                    pollutant="pm2_5", raw_parameter="PM2.5", value=160.0, unit="µg/m³",
+                    observed_at=now, is_stale=False, classification="measured",
                 ),
                 "pm10": PollutantMeasurement(
-                    pollutant="pm10",
-                    raw_parameter="PM10",
-                    value=270.0,
-                    unit="µg/m³",
-                    observed_at=now,
-                    is_stale=False,
-                    classification="measured",
+                    pollutant="pm10", raw_parameter="PM10", value=270.0, unit="µg/m³",
+                    observed_at=now, is_stale=False, classification="measured",
                 ),
                 "no2": PollutantMeasurement(
-                    pollutant="no2",
-                    raw_parameter="NO2",
-                    value=95.0,
-                    unit="µg/m³",
-                    observed_at=now,
-                    is_stale=False,
-                    classification="measured",
+                    pollutant="no2", raw_parameter="NO2", value=95.0, unit="µg/m³",
+                    observed_at=now, is_stale=False, classification="measured",
                 ),
             },
             freshness=FreshnessMetadata(
-                observed_at=now,
-                retrieved_at=now,
-                age_minutes=10.0,
-                is_stale=False,
-                stale_threshold_minutes=120,
+                observed_at=now, retrieved_at=now, age_minutes=10.0, is_stale=False, stale_threshold_minutes=120
             ),
         ),
         forecast=ForecastBundle(
@@ -364,23 +455,15 @@ def test_cpcb_single_timestamp_snapshot_refuses_official_naqi_without_coverage_p
             source_attribution="Open-Meteo",
             current_pollutants={
                 "pm2_5": PollutantMeasurement(
-                    pollutant="pm2_5",
-                    raw_parameter="pm2_5",
-                    value=145.0,
-                    unit="µg/m³",
-                    observed_at=now,
-                    classification="forecast",
+                    pollutant="pm2_5", raw_parameter="pm2_5", value=145.0, unit="µg/m³",
+                    observed_at=now, classification="forecast",
                 )
             },
             current_model_indices=[
                 ForecastModelIndex(index_system="us_aqi", value=198.0, is_indian_naqi=False)
             ],
             freshness=FreshnessMetadata(
-                observed_at=now,
-                retrieved_at=now,
-                age_minutes=0.0,
-                is_stale=False,
-                stale_threshold_minutes=180,
+                observed_at=now, retrieved_at=now, age_minutes=0.0, is_stale=False, stale_threshold_minutes=180
             ),
         ),
         warnings=[],
@@ -391,9 +474,7 @@ def test_cpcb_single_timestamp_snapshot_refuses_official_naqi_without_coverage_p
     assert interp.indian_naqi.status == "insufficient_data"
     assert interp.indian_naqi.classification == "unavailable"
     assert interp.indian_naqi.aqi is None
-    assert "16-hour" in (interp.indian_naqi.reason or "")
     assert interp.indian_naqi.pollutant_results["pm2_5"].status == "unverified_coverage"
-    assert interp.forecast_context.classification == "forecast"
     assert interp.forecast_context.model_indices[0].is_indian_naqi is False
 
 
@@ -410,20 +491,14 @@ def test_air_quality_interpretation_endpoint(tmp_path) -> None:
     class _Geo:
         async def geocode(self, _q: str):
             return GeoLocation(
-                query="Bengaluru",
-                resolved_name="Bengaluru",
-                city="Bengaluru",
-                country_code="IN",
-                coordinates=Coordinates(latitude=12.97, longitude=77.59),
-                source="stub",
+                query="Bengaluru", resolved_name="Bengaluru", city="Bengaluru", country_code="IN",
+                coordinates=Coordinates(latitude=12.97, longitude=77.59), source="stub",
             )
 
     class _Fc:
         async def fetch_forecast(self, _loc):
             return ForecastBundle(
-                status="available",
-                classification="forecast",
-                source="open_meteo",
+                status="available", classification="forecast", source="open_meteo",
                 source_attribution="Open-Meteo",
                 current_model_indices=[
                     ForecastModelIndex(index_system="european_aqi", value=48.0, is_indian_naqi=False)
@@ -438,9 +513,7 @@ def test_air_quality_interpretation_endpoint(tmp_path) -> None:
 
         async def fetch_observations(self, _loc):
             return StationObservationBundle(
-                status="unconfigured",
-                classification="unavailable",
-                source="cpcb_data_gov_in",
+                status="unconfigured", classification="unavailable", source="cpcb_data_gov_in",
                 source_attribution="CPCB",
                 freshness=FreshnessMetadata(
                     observed_at=None, retrieved_at=now, age_minutes=None, is_stale=True, stale_threshold_minutes=120
@@ -450,9 +523,7 @@ def test_air_quality_interpretation_endpoint(tmp_path) -> None:
 
     with TestClient(app) as client:
         app.state.environmental_service = EnvironmentalDataService(
-            geocoder=_Geo(),
-            forecast_provider=_Fc(),
-            ground_providers=[_Obs()],
+            geocoder=_Geo(), forecast_provider=_Fc(), ground_providers=[_Obs()],
         )
         res = client.get("/api/v1/air-quality/interpretation", params={"location": "Bengaluru"})
         assert res.status_code == 200

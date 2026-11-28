@@ -48,6 +48,23 @@ class NaqiPollutantInput(BaseModel):
     observed_at: datetime | None = None
     is_stale: bool | None = None
     coverage_verified: bool = False
+    source: str | None = None
+    fallback_reading: "NaqiPollutantInput | None" = None
+
+
+class PollutantObservationMetadata(BaseModel):
+    """Preserved provenance, truncation, averaging, and coverage metadata."""
+
+    source: str | None = None
+    classification: DataClassification
+    raw_value: float | None = None
+    truncated_value: float | None = None
+    unit: str = "unknown"
+    averaging_period_hours: int | None = None
+    valid_hours_count: int | None = None
+    observed_at: datetime | None = None
+    is_stale: bool | None = None
+    coverage_verified: bool = False
 
 
 class PollutantSubIndexResult(BaseModel):
@@ -56,16 +73,24 @@ class PollutantSubIndexResult(BaseModel):
     pollutant: str
     status: PollutantInterpretationStatus
     classification: DataClassification
+    raw_concentration: float | None = None
     concentration: float | None = None
+    truncation_precision: str | None = None
     unit: str = "unknown"
     required_unit: str | None = None
     averaging_period_hours: int | None = None
     required_averaging_hours: int | None = None
     valid_hours_count: int | None = None
+    observed_at: datetime | None = None
+    source: str | None = None
     sub_index: int | None = None
     raw_sub_index: float | None = None
     category: NaqiCategory | None = None
     exceeds_severe_threshold: bool = False
+    fallback_used: bool = False
+    fallback_reason: str | None = None
+    primary_metadata: PollutantObservationMetadata | None = None
+    fallback_metadata: PollutantObservationMetadata | None = None
     reason: str | None = None
 
 
@@ -113,3 +138,6 @@ class AirQualityInterpretationResponse(BaseModel):
     forecast_context: ForecastContextSummary
     warnings: list[str] = Field(default_factory=list)
     evaluated_at: datetime
+
+
+NaqiPollutantInput.model_rebuild()

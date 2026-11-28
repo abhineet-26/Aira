@@ -45,6 +45,7 @@ def interpret_station_naqi(obs: StationObservationBundle) -> IndianNaqiResult:
                 observed_at=measurement.observed_at,
                 is_stale=measurement.is_stale,
                 coverage_verified=coverage_verified,
+                source=obs.source,
             )
         )
 
