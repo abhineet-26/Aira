@@ -416,6 +416,8 @@ def test_redis_distributed_rate_limiter_in_ci() -> None:
     limiter = build_rate_limiter(
         Settings(
             env="production",
+            database_url=os.environ.get("AIRA_TEST_POSTGRES_URL")
+            or "postgresql+psycopg://aira:aira@localhost:5432/aira",
             redis_url=redis_url,
             distributed_rate_limit_enabled=True,
             _env_file=None,
