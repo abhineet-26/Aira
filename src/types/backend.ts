@@ -658,10 +658,10 @@ export interface BackendImpactUserFacts {
 export interface BackendImpactDerivedEstimates {
   quantification_status: BackendQuantificationStatus;
   avoided_emissions_kg_co2: number | null;
-  avoided_emissions_unit: string;
+  avoided_emissions_unit: string | null;
   hours_shifted: number | null;
-  hours_shifted_unit: string;
-  formula: string | null;
+  hours_shifted_unit: string | null;
+  formula: string;
   method_version: string;
   unavailable_reason: string | null;
   assumptions: string[];
@@ -670,16 +670,16 @@ export interface BackendImpactDerivedEstimates {
 
 export interface BackendImpactFactorProvenance {
   factor_id: string;
-  role: string;
+  role: 'displaced_mode' | 'replacement_mode' | 'unavailable';
   value: number | null;
-  unit: string;
+  unit: string | null;
   source_title: string;
   publisher: string;
   version: string;
   geography: string;
-  reference_year: number | string;
+  reference_year: string;
   gas_boundary: string;
-  limitations: string[];
+  limitations: string;
 }
 
 export interface BackendImpactReceiptResponse {
@@ -704,7 +704,7 @@ export interface BackendImpactReceiptResponse {
   derived_estimates: BackendImpactDerivedEstimates;
   unavailable_fields: string[];
   factor_provenance: BackendImpactFactorProvenance[];
-  claim_guardrails: string[];
+  claim_guardrails: string;
 }
 
 export interface BackendImpactPeriodTotalsResponse {
@@ -726,12 +726,12 @@ export interface BackendImpactReceiptsListResponse {
   period: BackendReceiptPeriod;
   timezone: string;
   as_of: string;
-  window_start_local_date: string;
-  window_end_local_date: string;
+  window_start_local_date: string | null;
+  window_end_local_date: string | null;
   total_matching_items: number;
   items: BackendImpactReceiptResponse[];
   totals: BackendImpactPeriodTotalsResponse;
-  claim_guardrails: string[];
+  claim_guardrails: string;
   ownership_notice: string;
   privacy_notice: string;
 }
@@ -756,7 +756,7 @@ export interface BackendImpactRhythmResponse {
   window_end_local_date: string;
   buckets: BackendImpactRhythmBucket[];
   totals: BackendImpactPeriodTotalsResponse;
-  claim_guardrails: string[];
+  claim_guardrails: string;
   ownership_notice: string;
   privacy_notice: string;
 }

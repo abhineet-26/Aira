@@ -298,19 +298,19 @@ export interface LiveImpactReceiptCard {
   derivedEstimates: BackendImpactDerivedEstimates;
   unavailableFields: string[];
   factorProvenance: BackendImpactFactorProvenance[];
-  claimGuardrails: string[];
+  claimGuardrails: string;
 }
 
 export interface LiveImpactReceiptsView {
   schemaVersion: string;
   period: 'today' | 'week' | 'all';
   timezone: string;
-  windowStartLocalDate: string;
-  windowEndLocalDate: string;
+  windowStartLocalDate: string | null;
+  windowEndLocalDate: string | null;
   totalMatchingItems: number;
   items: LiveImpactReceiptCard[];
   totals: BackendImpactPeriodTotalsResponse;
-  claimGuardrails: string[];
+  claimGuardrails: string;
   ownershipNotice: string;
   privacyNotice: string;
 }
@@ -323,7 +323,7 @@ export interface LiveImpactRhythmView {
   windowEndLocalDate: string;
   bars: WeeklyRhythmBar[];
   totals: BackendImpactPeriodTotalsResponse;
-  claimGuardrails: string[];
+  claimGuardrails: string;
   ownershipNotice: string;
   privacyNotice: string;
 }

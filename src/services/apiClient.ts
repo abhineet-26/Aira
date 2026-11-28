@@ -132,7 +132,7 @@ export class AiraApiError extends Error {
     return (
       this.code === 'household_disabled_in_production' ||
       (this.status === 503 && this.code === 'household_disabled_in_production') ||
-      (this.status === 404 && this.code === 'not_found')
+      (this.status === 404 && (this.code === 'http_404' || this.code === 'not_found'))
     );
   }
 
@@ -148,7 +148,8 @@ export class AiraApiError extends Error {
   get isImpactDisabledInProduction(): boolean {
     return (
       this.code === 'impact_disabled_in_production' ||
-      (this.status === 503 && this.code === 'impact_disabled_in_production')
+      (this.status === 503 && this.code === 'impact_disabled_in_production') ||
+      (this.status === 404 && (this.code === 'http_404' || this.code === 'not_found'))
     );
   }
 }

@@ -269,7 +269,9 @@ export const ImpactReceiptsPage: React.FC = () => {
                 <span className="font-label-sm text-label-sm text-on-surface-variant">
                   {isLive
                     ? liveImpactReceipts
-                      ? `${liveImpactReceipts.windowStartLocalDate} – ${liveImpactReceipts.windowEndLocalDate} (${liveImpactReceipts.timezone})`
+                      ? liveImpactReceipts.windowStartLocalDate && liveImpactReceipts.windowEndLocalDate
+                        ? `${liveImpactReceipts.windowStartLocalDate} – ${liveImpactReceipts.windowEndLocalDate} (${liveImpactReceipts.timezone})`
+                        : `All recorded dates (${liveImpactReceipts.timezone})`
                       : `${household.cityShort}`
                     : `Sample Week (Oct 14 – Oct 20) · ${household.cityShort}`}
                 </span>
@@ -1268,15 +1270,18 @@ export const ImpactReceiptsPage: React.FC = () => {
                                 className="rounded bg-surface-container-low p-2 text-xs"
                               >
                                 <div className="font-medium text-on-surface">
-                                  {fp.source_title} ({fp.publisher}, {fp.reference_year}, v{fp.version})
+                                  {fp.source_title} ({fp.publisher}, {fp.reference_year}, {fp.version})
                                 </div>
                                 <div>
-                                  {fp.role}: {fp.value !== null ? `${fp.value} ${fp.unit}` : fp.unit} ·{' '}
-                                  {fp.geography} · {fp.gas_boundary}
+                                  {fp.role}:{' '}
+                                  {fp.value !== null
+                                    ? `${fp.value} ${fp.unit ?? ''}`
+                                    : fp.unit ?? 'Unavailable boundary'}{' '}
+                                  · {fp.geography} · {fp.gas_boundary}
                                 </div>
-                                {fp.limitations.length > 0 && (
+                                {fp.limitations && (
                                   <div className="opacity-85">
-                                    Limitations: {fp.limitations.join(' ')}
+                                    Limitations: {fp.limitations}
                                   </div>
                                 )}
                               </div>
@@ -1284,10 +1289,10 @@ export const ImpactReceiptsPage: React.FC = () => {
                           </div>
                         )}
 
-                        {receipt.claimGuardrails.length > 0 && (
+                        {receipt.claimGuardrails && (
                           <div>
                             <p className="font-semibold text-on-surface">Claim Guardrails</p>
-                            <p>{receipt.claimGuardrails.join(' ')}</p>
+                            <p>{receipt.claimGuardrails}</p>
                           </div>
                         )}
                       </div>
@@ -1374,7 +1379,7 @@ export const ImpactReceiptsPage: React.FC = () => {
         <div className="font-body-sm text-body-sm text-on-surface-variant flex flex-col gap-1">
           {isLive && liveImpactReceipts ? (
             <>
-              <p>{liveImpactReceipts.claimGuardrails.join(' ')}</p>
+              <p>{liveImpactReceipts.claimGuardrails}</p>
               <p className="text-xs opacity-90">
                 {liveImpactReceipts.ownershipNotice} {liveImpactReceipts.privacyNotice}
               </p>

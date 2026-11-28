@@ -1064,7 +1064,7 @@ export function adaptImpactReceipt(receipt: BackendImpactReceiptResponse): LiveI
     receipt.avoided_emissions_kg_co2 !== null
   ) {
     impactValueLabel = `~${receipt.avoided_emissions_kg_co2.toFixed(2)} ${
-      receipt.derived_estimates.avoided_emissions_unit || 'kg CO₂'
+      receipt.derived_estimates.avoided_emissions_unit ?? 'kg CO₂'
     } avoided`;
   } else if (receipt.hours_shifted !== null && receipt.hours_shifted > 0) {
     impactValueLabel = `${receipt.hours_shifted} hrs shifted to cleaner window`;
@@ -1095,7 +1095,7 @@ export function adaptImpactReceipt(receipt: BackendImpactReceiptResponse): LiveI
     derivedEstimates: receipt.derived_estimates,
     unavailableFields: receipt.unavailable_fields ?? [],
     factorProvenance: receipt.factor_provenance ?? [],
-    claimGuardrails: receipt.claim_guardrails ?? [],
+    claimGuardrails: receipt.claim_guardrails ?? '',
   };
 }
 
@@ -1111,7 +1111,7 @@ export function adaptImpactReceiptsResponse(
     totalMatchingItems: response.total_matching_items,
     items: (response.items ?? []).map(adaptImpactReceipt),
     totals: response.totals,
-    claimGuardrails: response.claim_guardrails ?? [],
+    claimGuardrails: response.claim_guardrails ?? '',
     ownershipNotice: response.ownership_notice,
     privacyNotice: response.privacy_notice,
   };
@@ -1170,7 +1170,7 @@ export function adaptImpactRhythmResponse(
     windowEndLocalDate: response.window_end_local_date,
     bars,
     totals: response.totals,
-    claimGuardrails: response.claim_guardrails ?? [],
+    claimGuardrails: response.claim_guardrails ?? '',
     ownershipNotice: response.ownership_notice,
     privacyNotice: response.privacy_notice,
   };
