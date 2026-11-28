@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="gemini-4-hydrogen", min_length=1, max_length=80)
     gemini_timeout_seconds: float = Field(default=12.0, gt=0.0, le=60.0)
     gemini_max_output_tokens: int = Field(default=512, ge=64, le=4096)
+    gemini_public_access_mode: Literal["disabled", "upstream_gateway_enforced"] = "disabled"
+    assistant_gateway_token: SecretStr | None = None
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -103,6 +105,20 @@ class Settings(BaseSettings):
                 "Unauthenticated household persistence API cannot be enabled in production; "
                 "implement authenticated ownership enforcement first."
             )
+        if (
+            self.env == "production"
+            and self.gemini_public_access_mode == "upstream_gateway_enforced"
+        ):
+            token = (
+                self.assistant_gateway_token.get_secret_value().strip()
+                if self.assistant_gateway_token is not None
+                else ""
+            )
+            if len(token) < 16:
+                raise ValueError(
+                    "AIRA_ASSISTANT_GATEWAY_TOKEN (>=16 chars) is required in production when "
+                    "AIRA_GEMINI_PUBLIC_ACCESS_MODE='upstream_gateway_enforced'."
+                )
         return self
 
 

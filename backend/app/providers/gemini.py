@@ -132,7 +132,8 @@ class GeminiInteractionsProvider:
                 "max_output_tokens": self._max_output_tokens,
             },
             "response_format": {
-                "type": "json_object",
+                "type": "text",
+                "mime_type": "application/json",
                 "schema": response_schema,
             },
         }

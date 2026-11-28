@@ -300,13 +300,35 @@ def test_request_schema_validation_rules() -> None:
     assert req.query == "Is it safe outside?"
 
 
-def test_gemini_interactions_provider_success_steps_and_outputs() -> None:
+def test_gemini_interactions_provider_success_steps_and_outputs(caplog: pytest.LogCaptureFixture) -> None:
     captured_requests: list[dict] = []
+    expected_schema = {
+        "type": "object",
+        "properties": {
+            "answer": {"type": "string"},
+            "secondary_note": {"type": ["string", "null"]},
+            "highlighted_recommendation_ids": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["answer", "highlighted_recommendation_ids"],
+    }
+
+    def _validate_interactions_request(request: httpx2.Request, body: dict) -> None:
+        assert request.method == "POST"
+        assert str(request.url) == "https://generativelanguage.googleapis.com/v1/interactions"
+        assert dict(request.url.params) == {}
+        assert request.headers["x-goog-api-key"] == _TEST_GEMINI_SECRET
+        raw_body = request.content.decode("utf-8")
+        assert _TEST_GEMINI_SECRET not in raw_body
+        assert body["model"] == "gemini-4-hydrogen"
+        assert body["store"] is False
+        assert body["generation_config"] == {"temperature": 0.2, "max_output_tokens": 512}
+        assert body["response_format"]["type"] == "text"
+        assert body["response_format"]["mime_type"] == "application/json"
+        assert body["response_format"]["schema"] == expected_schema
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert str(request.url) == GEMINI_INTERACTIONS_URL
-        assert request.headers["x-goog-api-key"] == _TEST_GEMINI_SECRET
         body = json.loads(request.content.decode("utf-8"))
+        _validate_interactions_request(request, body)
         captured_requests.append(body)
         return httpx2.Response(
             200,
@@ -339,23 +361,23 @@ def test_gemini_interactions_provider_success_steps_and_outputs() -> None:
             return await provider.explain(
                 system_instruction="Be accurate.",
                 user_prompt="Explain NAQI 340.",
-                response_schema={"type": "object"},
+                response_schema=expected_schema,
             )
 
-    result = asyncio.run(run())
+    with caplog.at_level(logging.DEBUG):
+        result = asyncio.run(run())
     assert result.answer.startswith("Official CPCB NAQI is 340")
     assert result.highlighted_recommendation_ids == ["run_hepa_purifier"]
 
     assert len(captured_requests) == 1
     sent = captured_requests[0]
-    assert sent["model"] == "gemini-4-hydrogen"
-    assert sent["store"] is False
-    assert sent["generation_config"] == {"temperature": 0.2, "max_output_tokens": 512}
-    assert sent["response_format"] == {"type": "json_object", "schema": {"type": "object"}}
     assert sent["system_instruction"] == "Be accurate."
+    assert _TEST_GEMINI_SECRET not in "\n".join(r.getMessage() for r in caplog.records)
 
-    # Also verify `outputs` format works cleanly
+    # Also verify `outputs` format works cleanly and validates identical request contract
     def outputs_handler(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        _validate_interactions_request(request, body)
         return httpx2.Response(
             200,
             json={
@@ -382,7 +404,7 @@ def test_gemini_interactions_provider_success_steps_and_outputs() -> None:
             return await provider.explain(
                 system_instruction="Be accurate.",
                 user_prompt="Explain.",
-                response_schema={"type": "object"},
+                response_schema=expected_schema,
             )
 
     out_result = asyncio.run(run_outputs())
@@ -812,3 +834,83 @@ def test_http_route_ask_aira_success_and_fallback_and_errors(tmp_path) -> None:
         )
         assert r_unconf.status_code == 200
         assert r_unconf.json()["mode"] == "deterministic_fallback"
+
+
+def test_assistant_production_fail_closed_and_gateway_guard(tmp_path) -> None:
+    from pydantic import ValidationError
+    from app.main import create_app
+
+    snapshot, _, _ = _build_context()
+    env_service = _StubEnvService(snapshot=snapshot)
+
+    # 1. Production with upstream_gateway_enforced requires >=16-char gateway token at Settings validation
+    with pytest.raises(ValidationError, match="AIRA_ASSISTANT_GATEWAY_TOKEN"):
+        Settings(
+            env="production",
+            database_url=f"sqlite:///{tmp_path / 'bad_gateway.db'}",
+            gemini_public_access_mode="upstream_gateway_enforced",
+            assistant_gateway_token="too-short",
+            _env_file=None,
+        )
+
+    # 2. Default production config (gemini_public_access_mode="disabled") fails closed on /assistant/ask
+    #    with 503 even when GEMINI_API_KEY is present, preventing anonymous Gemini spend
+    prod_disabled = Settings(
+        env="production",
+        database_url=f"sqlite:///{tmp_path / 'prod_disabled.db'}",
+        gemini_api_key=_TEST_GEMINI_SECRET,
+        _env_file=None,
+    )
+    prod_app = create_app(settings=prod_disabled)
+    with TestClient(prod_app) as prod_client:
+        prod_app.state.environmental_service = env_service
+        resp_disabled = prod_client.post(
+            "/api/v1/assistant/ask",
+            json={"query": "Is it safe to walk?", "location": "Delhi"},
+        )
+        assert resp_disabled.status_code == 503
+        assert resp_disabled.json()["code"] == "assistant_disabled_in_production"
+
+    # 3. With upstream_gateway_enforced + valid gateway token configured, missing/wrong token -> 403,
+    #    valid X-Aira-Gateway-Token header succeeds cleanly
+    prod_gateway = Settings(
+        env="production",
+        database_url=f"sqlite:///{tmp_path / 'prod_gateway.db'}",
+        gemini_api_key=_TEST_GEMINI_SECRET,
+        gemini_public_access_mode="upstream_gateway_enforced",
+        assistant_gateway_token="gateway-secret-token-123456",
+        _env_file=None,
+    )
+    gw_app = create_app(settings=prod_gateway)
+    with TestClient(gw_app) as gw_client:
+        gw_app.state.environmental_service = env_service
+        gw_app.state.assistant_service = AssistantService(
+            model_provider=_StubModelProvider(
+                explanation=GeminiStructuredExplanation(
+                    answer="Station PM2.5 is 170 µg/m³ while verified 16-hour CPCB NAQI is unavailable; keep windows shut.",
+                    highlighted_recommendation_ids=[],
+                )
+            )
+        )
+
+        missing_hdr = gw_client.post(
+            "/api/v1/assistant/ask",
+            json={"query": "Is it safe to walk?", "location": "Delhi"},
+        )
+        assert missing_hdr.status_code == 403
+        assert missing_hdr.json()["code"] == "assistant_gateway_auth_required"
+
+        wrong_hdr = gw_client.post(
+            "/api/v1/assistant/ask",
+            headers={"X-Aira-Gateway-Token": "wrong-token"},
+            json={"query": "Is it safe to walk?", "location": "Delhi"},
+        )
+        assert wrong_hdr.status_code == 403
+
+        ok_hdr = gw_client.post(
+            "/api/v1/assistant/ask",
+            headers={"X-Aira-Gateway-Token": "gateway-secret-token-123456"},
+            json={"query": "Is it safe to walk?", "location": "Delhi"},
+        )
+        assert ok_hdr.status_code == 200
+        assert ok_hdr.json()["mode"] == "gemini_grounded"

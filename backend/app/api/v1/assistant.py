@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import hmac
 
 from fastapi import APIRouter, Request, status
 
@@ -17,6 +18,35 @@ from app.services.decision_engine import evaluate_recommendations
 from app.services.environmental import EnvironmentalDataService
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
+
+
+def _require_production_assistant_access(request: Request) -> None:
+    """Fail closed against unrestricted anonymous Gemini spend in production."""
+    settings = getattr(request.app.state, "settings", None)
+    if settings is None or settings.env != "production":
+        return
+
+    mode = getattr(settings, "gemini_public_access_mode", "disabled")
+    if mode != "upstream_gateway_enforced":
+        raise AppError(
+            code="assistant_disabled_in_production",
+            message=(
+                "Unauthenticated Ask Aira Gemini access is disabled in production; place the "
+                "endpoint behind an authenticated, rate-limited reverse proxy and configure "
+                "AIRA_GEMINI_PUBLIC_ACCESS_MODE='upstream_gateway_enforced' with AIRA_ASSISTANT_GATEWAY_TOKEN."
+            ),
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    configured_secret = getattr(settings, "assistant_gateway_token", None)
+    expected_token = configured_secret.get_secret_value().strip() if configured_secret else ""
+    provided_token = (request.headers.get("X-Aira-Gateway-Token") or "").strip()
+    if not expected_token or not hmac.compare_digest(provided_token, expected_token):
+        raise AppError(
+            code="assistant_gateway_auth_required",
+            message="Valid upstream gateway verification token is required for Ask Aira in production.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
 
 
 def _resolve_assistant_service(request: Request) -> AssistantService:
@@ -56,6 +86,8 @@ async def post_ask_aira(
     payload: AskAiraRequest,
 ) -> AskAiraResponse:
     """Answer user air-quality questions grounded strictly in Phase 3 NAQI and Phase 4 rules."""
+    _require_production_assistant_access(request)
+
     environmental_service: EnvironmentalDataService | None = getattr(
         request.app.state, "environmental_service", None
     )

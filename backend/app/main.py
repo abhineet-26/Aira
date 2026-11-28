@@ -89,6 +89,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             observation_stale_minutes=resolved_settings.observation_stale_minutes,
             forecast_stale_minutes=resolved_settings.forecast_stale_minutes,
         )
+        allow_live_gemini = bool(gemini_key) and (
+            resolved_settings.env != "production"
+            or resolved_settings.gemini_public_access_mode == "upstream_gateway_enforced"
+        )
         assistant_provider = (
             GeminiInteractionsProvider(
                 http_client,
@@ -97,7 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 timeout_seconds=resolved_settings.gemini_timeout_seconds,
                 max_output_tokens=resolved_settings.gemini_max_output_tokens,
             )
-            if gemini_key
+            if allow_live_gemini
             else None
         )
         assistant_service = AssistantService(
