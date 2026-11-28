@@ -44,7 +44,11 @@ Copy `.env.example` to `.env` when configuring local environment overrides (`AIR
 #### Phase 2 Environmental Data Integration
 - `GET /api/v1/environmental/snapshot?location=...` (or `latitude` & `longitude`) — Returns raw-normalized ground-station observations and model forecasts with explicit source attribution, original units, timestamps, freshness flags, and unavailability warnings.
 - **Model Forecasts (`forecast`):** Open-Meteo Geocoding, Air Quality (CAMS: PM2.5, PM10, NO₂, O₃, SO₂, CO, EAQI, US AQI), and Weather (temperature, humidity, 10m wind, boundary-layer height). Keyless; explicitly marked `is_indian_naqi: false` and never labeled as CPCB observations.
-- **Ground Observations (`measured`):** Official Indian CPCB real-time feed via `data.gov.in` resource `3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69` (requires `DATA_GOV_IN_API_KEY`), with OpenAQ v3 radius lookup fallback (requires `OPENAQ_API_KEY`, preserving provider & CC BY attribution). When keys are absent or stations are unreachable/stale, ground observations report `unconfigured`, `unavailable`, or `stale` explicitly without substituting forecast data.
+- **Ground Observations (`measured`):** Official Indian CPCB real-time feed via `data.gov.in` resource `3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69` (requires `DATA_GOV_IN_API_KEY`), with OpenAQ v3 radius lookup fallback (requires `OPENAQ_API_KEY`, preserving provider & CC BY attribution). Unknown units are preserved explicitly as `unknown`, individual pollutant staleness is tracked separately, and absent/failed feeds report `unconfigured` or `unavailable` without forecast substitution.
+
+#### Phase 3 Indian AQI Interpretation Engine
+- `GET /api/v1/air-quality/interpretation?location=...` — Evaluates measured station observations with the deterministic CPCB NAQI engine (`PM2.5`, `PM10`, `NO2`, `SO2`, `CO`, `O3`, `NH3`, `Pb`), enforcing exact units (`mg/m³` for CO, `µg/m³` otherwise), 24h vs. 8h (`CO`/`O3`) averaging periods, >=16h data coverage, and >=3 valid pollutants including `PM2.5` or `PM10`.
+- **Source-validation limitation:** Neither `data.gov.in` (`pollutant_avg` with a single `last_update` timestamp) nor OpenAQ `/latest` exposes hourly sample counts or averaging-period proof; accordingly, the interpreter reports `insufficient_data` rather than claiming an unverified official NAQI or substituting Open-Meteo model forecasts.
 
 ## Implemented Screens
 

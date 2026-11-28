@@ -1,0 +1,114 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.schemas.environmental import (
+    AvailabilityStatus,
+    DataClassification,
+    ForecastModelIndex,
+    FreshnessMetadata,
+    GeoLocation,
+    WeatherSnapshot,
+)
+
+NaqiCategory = Literal[
+    "Good",
+    "Satisfactory",
+    "Moderate",
+    "Poor",
+    "Very Poor",
+    "Severe",
+]
+
+PollutantInterpretationStatus = Literal[
+    "valid",
+    "missing",
+    "stale",
+    "invalid_value",
+    "invalid_unit",
+    "invalid_averaging_period",
+    "insufficient_data",
+    "unverified_coverage",
+    "ineligible_source",
+]
+
+OverallNaqiStatus = Literal["valid", "insufficient_data", "unavailable"]
+
+
+class NaqiPollutantInput(BaseModel):
+    """Explicit input record for deterministic Indian NAQI sub-index calculation."""
+
+    pollutant: str
+    value: float | None = None
+    unit: str = "unknown"
+    classification: DataClassification = "unavailable"
+    averaging_period_hours: int | None = None
+    valid_hours_count: int | None = None
+    observed_at: datetime | None = None
+    is_stale: bool | None = None
+    coverage_verified: bool = True
+
+
+class PollutantSubIndexResult(BaseModel):
+    """Interpretation outcome for a single pollutant (independent of overall NAQI)."""
+
+    pollutant: str
+    status: PollutantInterpretationStatus
+    classification: DataClassification
+    concentration: float | None = None
+    unit: str = "unknown"
+    required_unit: str | None = None
+    averaging_period_hours: int | None = None
+    required_averaging_hours: int | None = None
+    valid_hours_count: int | None = None
+    sub_index: int | None = None
+    raw_sub_index: float | None = None
+    category: NaqiCategory | None = None
+    is_capped_at_scale_max: bool = False
+    reason: str | None = None
+
+
+class IndianNaqiResult(BaseModel):
+    """Official Indian CPCB National AQI output derived strictly from verified measured data."""
+
+    status: OverallNaqiStatus
+    classification: Literal["measured", "unavailable"]
+    aqi: int | None = None
+    category: NaqiCategory | None = None
+    dominant_pollutant: str | None = None
+    dominant_pollutants: list[str] = Field(default_factory=list)
+    valid_pollutant_count: int = 0
+    has_required_particulate: bool = False
+    pollutant_results: dict[str, PollutantSubIndexResult] = Field(default_factory=dict)
+    reason: str | None = None
+    methodology_notes: list[str] = Field(default_factory=list)
+
+
+class ForecastContextSummary(BaseModel):
+    """Model-derived forecast interpretation kept strictly separate from Indian NAQI."""
+
+    status: AvailabilityStatus
+    classification: Literal["forecast", "unavailable"]
+    source: str
+    source_attribution: str
+    pm2_5_ugm3: float | None = None
+    pm10_ugm3: float | None = None
+    model_indices: list[ForecastModelIndex] = Field(default_factory=list)
+    weather: WeatherSnapshot | None = None
+    freshness: FreshnessMetadata
+    note: str
+
+
+class AirQualityInterpretationResponse(BaseModel):
+    """Combined Phase 3 interpretation separating measured Indian NAQI from forecasts."""
+
+    location: GeoLocation | None = None
+    indian_naqi: IndianNaqiResult
+    ground_station_status: AvailabilityStatus
+    ground_station_source: str
+    ground_station_name: str | None = None
+    ground_freshness: FreshnessMetadata
+    forecast_context: ForecastContextSummary
+    warnings: list[str] = Field(default_factory=list)
+    evaluated_at: datetime
