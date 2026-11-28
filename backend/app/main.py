@@ -7,12 +7,17 @@ import uuid
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+import httpx2
 
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.db.session import create_db_engine, create_session_factory, init_db
+from app.providers.cpcb import CpcbDataGovProvider
+from app.providers.open_meteo import OpenMeteoForecastProvider, OpenMeteoGeocodingProvider
+from app.providers.openaq import OpenAqV3Provider
+from app.services.environmental import EnvironmentalDataService
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 logger = logging.getLogger("aira.http")
@@ -33,8 +38,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         engine = create_db_engine(resolved_settings.database_url)
         init_db(engine)
+        http_client = httpx2.AsyncClient(
+            headers={"User-Agent": "AiraCleanAirCompanion/0.1"},
+            follow_redirects=False,
+        )
+        cpcb_key = (
+            resolved_settings.data_gov_in_api_key.get_secret_value()
+            if resolved_settings.data_gov_in_api_key
+            else None
+        )
+        openaq_key = (
+            resolved_settings.openaq_api_key.get_secret_value()
+            if resolved_settings.openaq_api_key
+            else None
+        )
+        environmental_service = EnvironmentalDataService(
+            geocoder=OpenMeteoGeocodingProvider(
+                http_client,
+                timeout_seconds=resolved_settings.provider_timeout_seconds,
+            ),
+            forecast_provider=OpenMeteoForecastProvider(
+                http_client,
+                timeout_seconds=resolved_settings.provider_timeout_seconds,
+                stale_threshold_minutes=resolved_settings.forecast_stale_minutes,
+            ),
+            ground_providers=[
+                CpcbDataGovProvider(
+                    http_client,
+                    api_key=cpcb_key,
+                    timeout_seconds=resolved_settings.provider_timeout_seconds,
+                    stale_threshold_minutes=resolved_settings.observation_stale_minutes,
+                ),
+                OpenAqV3Provider(
+                    http_client,
+                    api_key=openaq_key,
+                    timeout_seconds=resolved_settings.provider_timeout_seconds,
+                    stale_threshold_minutes=resolved_settings.observation_stale_minutes,
+                ),
+            ],
+            geocode_cache_ttl_seconds=resolved_settings.geocode_cache_ttl_seconds,
+            observation_cache_ttl_seconds=resolved_settings.observation_cache_ttl_seconds,
+            forecast_cache_ttl_seconds=resolved_settings.forecast_cache_ttl_seconds,
+            observation_stale_minutes=resolved_settings.observation_stale_minutes,
+            forecast_stale_minutes=resolved_settings.forecast_stale_minutes,
+        )
+
         app_instance.state.db_engine = engine
         app_instance.state.session_factory = create_session_factory(engine)
+        app_instance.state.http_client = http_client
+        app_instance.state.environmental_service = environmental_service
         logger.info(
             "Aira backend initialized",
             extra={"environment": resolved_settings.env},
@@ -42,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await http_client.aclose()
             engine.dispose()
             logger.info("Aira backend shutdown complete")
 

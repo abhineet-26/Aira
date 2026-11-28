@@ -41,6 +41,11 @@ Copy `.env.example` to `.env` when configuring local environment overrides (`AIR
 - `GET /api/v1/health` — Process liveness check.
 - `GET /api/v1/ready` — Readiness check verifying SQLite connectivity.
 
+#### Phase 2 Environmental Data Integration
+- `GET /api/v1/environmental/snapshot?location=...` (or `latitude` & `longitude`) — Returns raw-normalized ground-station observations and model forecasts with explicit source attribution, original units, timestamps, freshness flags, and unavailability warnings.
+- **Model Forecasts (`forecast`):** Open-Meteo Geocoding, Air Quality (CAMS: PM2.5, PM10, NO₂, O₃, SO₂, CO, EAQI, US AQI), and Weather (temperature, humidity, 10m wind, boundary-layer height). Keyless; explicitly marked `is_indian_naqi: false` and never labeled as CPCB observations.
+- **Ground Observations (`measured`):** Official Indian CPCB real-time feed via `data.gov.in` resource `3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69` (requires `DATA_GOV_IN_API_KEY`), with OpenAQ v3 radius lookup fallback (requires `OPENAQ_API_KEY`, preserving provider & CC BY attribution). When keys are absent or stations are unreachable/stale, ground observations report `unconfigured`, `unavailable`, or `stale` explicitly without substituting forecast data.
+
 ## Implemented Screens
 
 - **Today (`today`)** — Household air briefing, station switcher, AQI/PM2.5 forecast chart, priority recommendations, family member cards, Ask Aira quick entry, and printable/downloadable family report.

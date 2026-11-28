@@ -1,0 +1,373 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+import json
+
+import httpx2
+import pytest
+
+from app.providers.base import (
+    ProviderAuthError,
+    ProviderMalformedResponseError,
+    ProviderRateLimitError,
+    ProviderTimeoutError,
+)
+from app.providers.cpcb import CpcbDataGovProvider
+from app.providers.helpers import IST
+from app.providers.open_meteo import OpenMeteoForecastProvider, OpenMeteoGeocodingProvider
+from app.providers.openaq import OpenAqV3Provider
+from app.schemas.environmental import Coordinates, GeoLocation
+
+
+def _mock_client(handler) -> httpx2.AsyncClient:
+    return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+
+
+def test_open_meteo_geocoding_locality_fallback() -> None:
+    seen_queries: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        q = request.url.params.get("name", "")
+        seen_queries.append(q)
+        if q == "Indiranagar, Bengaluru":
+            return httpx2.Response(200, json={"generationtime_ms": 0.4})
+        return httpx2.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "name": "Bengaluru",
+                        "latitude": 12.97194,
+                        "longitude": 77.59369,
+                        "elevation": 920.0,
+                        "timezone": "Asia/Kolkata",
+                        "country_code": "IN",
+                        "country": "India",
+                        "admin1": "Karnataka",
+                    }
+                ]
+            },
+        )
+
+    async def run() -> GeoLocation | None:
+        async with _mock_client(handler) as client:
+            provider = OpenMeteoGeocodingProvider(client)
+            return await provider.geocode("Indiranagar, Bengaluru")
+
+    loc = asyncio.run(run())
+    assert seen_queries == ["Indiranagar, Bengaluru", "Bengaluru"]
+    assert loc is not None
+    assert loc.city == "Bengaluru"
+    assert loc.country_code == "IN"
+    assert loc.timezone == "Asia/Kolkata"
+    assert loc.coordinates.latitude == pytest.approx(12.97194)
+
+
+def test_open_meteo_forecast_preserves_units_and_never_labels_indian_naqi() -> None:
+    now_iso = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0).strftime(
+        "%Y-%m-%dT%H:%M"
+    )
+    next_iso = (
+        datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    ).strftime("%Y-%m-%dT%H:%M")
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if "air-quality-api.open-meteo.com" in str(request.url):
+            return httpx2.Response(
+                200,
+                json={
+                    "current_units": {"pm2_5": "µg/m³", "european_aqi": "EAQI", "us_aqi": "USAQI"},
+                    "current": {
+                        "time": now_iso,
+                        "pm2_5": 62.5,
+                        "pm10": 95.0,
+                        "nitrogen_dioxide": 28.4,
+                        "ozone": 44.1,
+                        "sulphur_dioxide": 8.0,
+                        "carbon_monoxide": 410.0,
+                        "european_aqi": 72,
+                        "us_aqi": 154,
+                    },
+                    "hourly_units": {"pm2_5": "µg/m³", "pm10": "µg/m³", "european_aqi": "EAQI", "us_aqi": "USAQI"},
+                    "hourly": {
+                        "time": [now_iso, next_iso],
+                        "pm2_5": [62.5, 51.0],
+                        "pm10": [95.0, 80.0],
+                        "nitrogen_dioxide": [28.4, 24.0],
+                        "ozone": [44.1, 52.0],
+                        "sulphur_dioxide": [8.0, 7.5],
+                        "carbon_monoxide": [410.0, 380.0],
+                        "european_aqi": [72, 65],
+                        "us_aqi": [154, 139],
+                    },
+                },
+            )
+        return httpx2.Response(
+            200,
+            json={
+                "current_units": {"temperature_2m": "°C", "wind_speed_10m": "km/h"},
+                "current": {
+                    "time": now_iso,
+                    "temperature_2m": 21.4,
+                    "relative_humidity_2m": 64,
+                    "wind_speed_10m": 8.5,
+                    "wind_direction_10m": 95,
+                },
+                "hourly_units": {
+                    "temperature_2m": "°C",
+                    "relative_humidity_2m": "%",
+                    "wind_speed_10m": "km/h",
+                    "wind_direction_10m": "°",
+                    "boundary_layer_height": "m",
+                },
+                "hourly": {
+                    "time": [now_iso, next_iso],
+                    "temperature_2m": [21.4, 22.8],
+                    "relative_humidity_2m": [64, 58],
+                    "wind_speed_10m": [8.5, 11.2],
+                    "wind_direction_10m": [95, 100],
+                    "boundary_layer_height": [420.0, 780.0],
+                },
+            },
+        )
+
+    loc = GeoLocation(
+        query="Delhi",
+        resolved_name="Delhi",
+        city="Delhi",
+        country_code="IN",
+        timezone="Asia/Kolkata",
+        coordinates=Coordinates(latitude=28.6139, longitude=77.2090),
+        source="test",
+    )
+
+    async def run():
+        async with _mock_client(handler) as client:
+            return await OpenMeteoForecastProvider(client).fetch_forecast(loc)
+
+    bundle = asyncio.run(run())
+    assert bundle.status == "available"
+    assert bundle.classification == "forecast"
+    assert bundle.current_pollutants["pm2_5"].value == 62.5
+    assert bundle.current_pollutants["pm2_5"].unit == "µg/m³"
+    assert bundle.current_pollutants["pm2_5"].classification == "forecast"
+    assert len(bundle.current_model_indices) == 2
+    assert all(idx.is_indian_naqi is False for idx in bundle.current_model_indices)
+    assert bundle.hourly[0].weather.boundary_layer_height_m == 420.0
+    assert bundle.freshness.is_stale is False
+
+
+def test_cpcb_provider_parses_ist_timestamps_missing_na_and_staleness() -> None:
+    fresh_ist = (datetime.now(IST) - timedelta(minutes=25)).strftime("%d-%m-%Y %H:%M:%S")
+    stale_ist = (datetime.now(IST) - timedelta(minutes=240)).strftime("%d-%m-%Y %H:%M:%S")
+
+    def make_handler(ts_str: str):
+        def handler(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                json={
+                    "records": [
+                        {
+                            "country": "India",
+                            "state": "Karnataka",
+                            "city": "Bengaluru",
+                            "station": "BTM Layout, Bengaluru - CPCB",
+                            "last_update": ts_str,
+                            "latitude": "12.9135",
+                            "longitude": "77.5950",
+                            "pollutant_id": "PM2.5",
+                            "pollutant_min": "48",
+                            "pollutant_max": "112",
+                            "pollutant_avg": "84",
+                            "pollutant_unit": "µg/m³",
+                        },
+                        {
+                            "country": "India",
+                            "state": "Karnataka",
+                            "city": "Bengaluru",
+                            "station": "BTM Layout, Bengaluru - CPCB",
+                            "last_update": ts_str,
+                            "pollutant_id": "CO",
+                            "pollutant_min": "0.6",
+                            "pollutant_max": "1.4",
+                            "pollutant_avg": "0.9",
+                            "pollutant_unit": "mg/m³",
+                        },
+                        {
+                            "country": "India",
+                            "state": "Karnataka",
+                            "city": "Bengaluru",
+                            "station": "BTM Layout, Bengaluru - CPCB",
+                            "last_update": ts_str,
+                            "pollutant_id": "SO2",
+                            "pollutant_min": "NA",
+                            "pollutant_max": "NA",
+                            "pollutant_avg": "NA",
+                            "pollutant_unit": "µg/m³",
+                        },
+                    ]
+                },
+            )
+
+        return handler
+
+    loc = GeoLocation(
+        query="BTM, Bengaluru",
+        resolved_name="Bengaluru",
+        city="Bengaluru",
+        country_code="IN",
+        timezone="Asia/Kolkata",
+        coordinates=Coordinates(latitude=12.9716, longitude=77.5946),
+        source="test",
+    )
+
+    async def run(ts_str: str):
+        async with _mock_client(make_handler(ts_str)) as client:
+            return await CpcbDataGovProvider(
+                client, api_key="secret-demo-key", stale_threshold_minutes=120
+            ).fetch_observations(loc)
+
+    fresh_obs = asyncio.run(run(fresh_ist))
+    assert fresh_obs.status == "available"
+    assert fresh_obs.classification == "measured"
+    assert fresh_obs.pollutants["pm2_5"].value == 84.0
+    assert fresh_obs.pollutants["pm2_5"].unit == "µg/m³"
+    assert fresh_obs.pollutants["co"].value == 0.9
+    assert fresh_obs.pollutants["co"].unit == "mg/m³"
+    assert fresh_obs.pollutants["so2"].value is None
+    assert fresh_obs.pollutants["so2"].classification == "unavailable"
+    assert "so2" in fresh_obs.missing_pollutants
+    assert "pm10" in fresh_obs.missing_pollutants
+    assert fresh_obs.freshness.is_stale is False
+
+    stale_obs = asyncio.run(run(stale_ist))
+    assert stale_obs.status == "stale"
+    assert stale_obs.freshness.is_stale is True
+    assert stale_obs.status_reason is not None
+
+
+def test_cpcb_and_openaq_unconfigured_without_api_keys() -> None:
+    loc = GeoLocation(
+        query="Delhi",
+        resolved_name="Delhi",
+        city="Delhi",
+        country_code="IN",
+        coordinates=Coordinates(latitude=28.61, longitude=77.21),
+        source="test",
+    )
+
+    async def run():
+        async with _mock_client(lambda _r: httpx2.Response(500)) as client:
+            cpcb = await CpcbDataGovProvider(client, api_key=None).fetch_observations(loc)
+            oaq = await OpenAqV3Provider(client, api_key="  ").fetch_observations(loc)
+            return cpcb, oaq
+
+    cpcb_obs, oaq_obs = asyncio.run(run())
+    assert cpcb_obs.status == "unconfigured"
+    assert cpcb_obs.classification == "unavailable"
+    assert oaq_obs.status == "unconfigured"
+    assert oaq_obs.classification == "unavailable"
+
+
+def test_openaq_provider_preserves_license_units_and_distance() -> None:
+    obs_utc = (datetime.now(timezone.utc) - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.headers.get("X-API-Key") == "openaq-key"
+        path = str(request.url.path)
+        if path == "/v3/locations":
+            return httpx2.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 8118,
+                            "name": "R K Puram, Delhi - DPCC",
+                            "locality": "New Delhi",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 28.5632, "longitude": 77.1869},
+                            "licenses": [{"name": "CC BY 4.0 DEED", "attributionRequired": True}],
+                            "sensors": [
+                                {
+                                    "id": 101,
+                                    "name": "pm25 µg/m³",
+                                    "parameter": {"name": "pm25", "units": "µg/m³"},
+                                },
+                                {
+                                    "id": 102,
+                                    "name": "no2 µg/m³",
+                                    "parameter": {"name": "no2", "units": "µg/m³"},
+                                },
+                            ],
+                        }
+                    ]
+                },
+            )
+        return httpx2.Response(
+            200,
+            json={
+                "results": [
+                    {"sensorsId": 101, "value": 192.4, "datetime": {"utc": obs_utc}},
+                    {"sensorsId": 102, "value": None, "datetime": {"utc": obs_utc}},
+                ]
+            },
+        )
+
+    loc = GeoLocation(
+        query="Delhi",
+        resolved_name="Delhi",
+        city="Delhi",
+        country_code="IN",
+        coordinates=Coordinates(latitude=28.6139, longitude=77.2090),
+        source="test",
+    )
+
+    async def run():
+        async with _mock_client(handler) as client:
+            return await OpenAqV3Provider(client, api_key="openaq-key").fetch_observations(loc)
+
+    obs = asyncio.run(run())
+    assert obs.status == "available"
+    assert obs.classification == "measured"
+    assert obs.station_id == "8118"
+    assert obs.license_note == "CC BY 4.0 DEED"
+    assert obs.source_attribution == "CPCB via OpenAQ v3"
+    assert obs.distance_km is not None and obs.distance_km > 0
+    assert obs.pollutants["pm2_5"].value == 192.4
+    assert obs.pollutants["pm2_5"].unit == "µg/m³"
+    assert obs.pollutants["no2"].classification == "unavailable"
+
+
+def test_http_error_mapping_handles_timeout_rate_limit_auth_and_malformed_json() -> None:
+    loc = GeoLocation(
+        query="Delhi",
+        resolved_name="Delhi",
+        city="Delhi",
+        country_code="IN",
+        coordinates=Coordinates(latitude=28.61, longitude=77.21),
+        source="test",
+    )
+
+    def timeout_handler(_req: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
+
+    def rate_limit_handler(_req: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(429, json={"error": "too many requests"})
+
+    def auth_handler(_req: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(403, json={"error": "forbidden"})
+
+    def bad_json_handler(_req: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, content=b"<html>not-json</html>")
+
+    async def run_with(handler, provider_cls):
+        async with _mock_client(handler) as client:
+            return await provider_cls(client, api_key="k").fetch_observations(loc)
+
+    with pytest.raises(ProviderTimeoutError):
+        asyncio.run(run_with(timeout_handler, CpcbDataGovProvider))
+    with pytest.raises(ProviderRateLimitError):
+        asyncio.run(run_with(rate_limit_handler, CpcbDataGovProvider))
+    with pytest.raises(ProviderAuthError):
+        asyncio.run(run_with(auth_handler, OpenAqV3Provider))
+    with pytest.raises(ProviderMalformedResponseError):
+        asyncio.run(run_with(bad_json_handler, CpcbDataGovProvider))

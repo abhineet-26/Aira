@@ -34,7 +34,19 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./data/aira.db"
 
-    # Server-only secret (populated in Phase 6+; never serialized in responses or logs)
+    # Environmental data provider settings
+    provider_timeout_seconds: float = Field(default=8.0, gt=0.0, le=60.0)
+    geocode_cache_ttl_seconds: int = Field(default=86400, ge=0)
+    observation_cache_ttl_seconds: int = Field(default=300, ge=0)
+    forecast_cache_ttl_seconds: int = Field(default=900, ge=0)
+    observation_stale_minutes: int = Field(default=120, ge=1)
+    forecast_stale_minutes: int = Field(default=180, ge=1)
+
+    # Server-only secrets (never serialized in responses or logs)
+    data_gov_in_api_key: SecretStr | None = Field(
+        default=None, validation_alias="DATA_GOV_IN_API_KEY"
+    )
+    openaq_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAQ_API_KEY")
     gemini_api_key: SecretStr | None = Field(default=None, validation_alias="GEMINI_API_KEY")
 
     @field_validator("log_level", mode="before")
