@@ -189,5 +189,59 @@ The root [render.yaml](../render.yaml) Blueprint defines Aira's commercial Rende
 
 ## 7. Release Verification Status
 
-CI runs automatically across 4 jobs in [.github/workflows/ci.yml](../.github/workflows/ci.yml) (`backend-postgres` on `postgres:16-alpine` + `redis:7-alpine`, `backend-sqlite`, `frontend`, and `security-audits`). Record the exact latest post-push CI run, repository byte count, and SHA in release verification notes. Note that an actual live Render cloud deploy has **not** yet been executed from CI; run manual post-Blueprint verification steps in Section 5 once synced in Render.
+CI runs automatically across 4 jobs in [.github/workflows/ci.yml](../.github/workflows/ci.yml) (`backend-postgres` on `postgres:16-alpine` + `redis:7-alpine`, `backend-sqlite`, `frontend`, and `security-audits`).
+
+### Latest verified commit
+
+| Field | Value |
+|-------|-------|
+| **Commit SHA** | `9f4b721c26afc8b4d51a180ef07231ef0a43f333` |
+| **CI Run ID** | `46185088835` |
+| **Branch** | `main` |
+| **Commit message** | Harden Render proxy trust to loopback, add per-account rate limiting, real Chrome E2E auth, strict HTTPS CORS production enforcement, fix Vite env inlining |
+| **Repository size** | 5.73 MiB (6,008,471 bytes — 3.99 MB remaining under 10 MB budget) |
+
+### CI job results
+
+| Job | Result | Job ID |
+|-----|--------|--------|
+| Backend Tests & Migrations (PostgreSQL 16 + Redis 7) | ✅ success | 141103092326 |
+| Backend Tests & Migrations (SQLite) | ✅ success | 141103092569 |
+| Dependency Audits & Secret Scan | ✅ success | 141103092581 |
+| Frontend Typecheck, Tests & Production Build | ✅ success | 141103092598 |
+
+### Local test counts (pre-push)
+
+| Environment | Passed | Skipped | Failed |
+|-------------|--------|---------|--------|
+| SQLite (local) | 193 | 3 | 0 |
+| PostgreSQL 16 + Redis 7 (CI) | ~196 | 2 | 0 |
+
+### Key verification notes
+
+**Chrome E2E browser test** (`test_browser_auth_e2e.py`):
+- **PASSED locally** on Google Chrome 158.0.8127.88 (Linux) when `AIRA_REQUIRE_BROWSER_E2E=1`
+- **SKIPS in CI** — no Chrome binary available on `ubuntu-latest` without Xvfb; skip is correct and expected
+- Validates: register → CSRF/HttpOnly cookie attribute enforcement → `document.cookie` visibility → reload session restore → refresh-token rotation → cross-origin block from `evil.attacker.invalid` → logout cookie deletion → reload stays signed-out
+- **Discovered the Vite `import.meta.env` inlining bug** (see below)
+
+**Vite `import.meta.env` inlining bug — discovered via Chrome E2E, now fixed**:
+- Root cause: `readViteEnv()` used `import.meta as unknown as { env?: Record<...> }` with spread `meta?.env ?? {}`. Vite's static inliner cannot resolve dynamic object spreads of `import.meta.env`; production bundles always embedded `localhost:8000` even when `VITE_API_BASE_URL` was set at build time.
+- Fix: replaced with direct static property accesses (`import.meta.env?.VITE_API_BASE_URL`, `import.meta.env?.PROD`, etc.) in `src/services/apiClient.ts`.
+- Verification: `VITE_API_BASE_URL=https://api.aira.example npm run build` now correctly embeds the configured URL.
+
+**Render proxy trust — loopback-only**:
+- `--forwarded-allow-ips="127.0.0.1"` only in `render.yaml` start command
+- `AIRA_TRUSTED_PROXY_CIDRS=[]` — broad private ranges (`10.0.0.0/8` etc.) removed
+- Rationale: Render's regional private network is shared among workspace services without an isolated ingress CIDR or cryptographic proxy authentication. Trusting `10.0.0.0/8` would allow any sibling Render service to spoof `X-Forwarded-For` before Uvicorn processes it.
+- Mitigation: per-account Redis rate limiting keyed on `sha256(email)` — non-spoofable regardless of peer IP.
+
+**Render external static-site rewrite for `/api/*`**:
+- Evaluated and **NOT implemented**. Render Static Site rewrites are CDN path routing, not a configurable HTTP proxy. POST body, Authorization, Cookie, Set-Cookie forwarding, and Host/Origin behavior are undocumented and unverified for auth flows.
+
+**Production HTTPS CORS enforcement**:
+- `validate_production_safety()` in `Settings` now rejects any production start that lacks explicit HTTPS non-localhost `AIRA_CORS_ORIGINS`.
+- Also validates CSRF cookie domain alignment against CORS origins; rejects `SameSite=none` without `Secure`.
+
+**Live Render cloud deployment**: An actual Render cloud deploy has **not** yet been executed. Run the manual post-Blueprint verification steps in Section 5 once services are connected in the Render dashboard.
 
