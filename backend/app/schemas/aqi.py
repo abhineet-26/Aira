@@ -25,12 +25,16 @@ PollutantInterpretationStatus = Literal[
     "valid",
     "missing",
     "stale",
+    "unverified_freshness",
     "invalid_value",
     "invalid_unit",
     "invalid_averaging_period",
     "insufficient_data",
     "unverified_coverage",
     "ineligible_source",
+    "invalid_fallback_pollutant",
+    "mismatched_station",
+    "incompatible_window",
 ]
 
 OverallNaqiStatus = Literal["valid", "insufficient_data", "unavailable"]
@@ -49,6 +53,7 @@ class NaqiPollutantInput(BaseModel):
     is_stale: bool | None = None
     coverage_verified: bool = False
     source: str | None = None
+    station_id: str | None = None
     fallback_reading: "NaqiPollutantInput | None" = None
 
 
@@ -56,6 +61,7 @@ class PollutantObservationMetadata(BaseModel):
     """Preserved provenance, truncation, averaging, and coverage metadata."""
 
     source: str | None = None
+    station_id: str | None = None
     classification: DataClassification
     raw_value: float | None = None
     truncated_value: float | None = None
@@ -83,6 +89,7 @@ class PollutantSubIndexResult(BaseModel):
     valid_hours_count: int | None = None
     observed_at: datetime | None = None
     source: str | None = None
+    station_id: str | None = None
     sub_index: int | None = None
     raw_sub_index: float | None = None
     category: NaqiCategory | None = None

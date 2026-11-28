@@ -2,37 +2,40 @@
 
 No network I/O, no forecast substitution, and no LLMs.
 
-Official CPCB NAQI methodology vs. audited workbook & engineering decisions:
-1. Breakpoints & sub-index rounding (0-400 across Good..Very Poor):
-   Uses published CPCB stepped brackets (CUPS/82/2014-15) and the official
-   sub-index formula I_p = ((I_Hi - I_Lo) / (BP_Hi - BP_Lo)) * (Cp - BP_Lo) + I_Lo
-   with ROUND_HALF_UP integer rounding (verified against Excel ROUND(..., 0) in
-   https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xlsx).
-2. Input concentration truncation (Cp):
-   CPCB NAQI defines Cp as the truncated pollutant concentration. Consistent with
-   the CPCB breakpoint table precision (and avoiding the un-truncated MATCH gap in
-   AQI-Calculator.xlsx), concentrations are truncated toward zero BEFORE breakpoint
-   lookup:
-   - Integer (0 decimals): PM2.5, PM10, NO2, SO2, O3, NH3
-   - 1 decimal place (0.1): CO (mg/m3), Pb (ug/m3)
-   Because Cp matches the table's exact step precision, every valid reading falls
-   directly into a published CPCB bracket without inter-bracket gaps.
-3. Ozone (O3) 1-hour fallback above 208 ug/m3:
-   Per CPCB methodology, 8-hour O3 is used when truncated Cp <= 208 ug/m3. When
-   truncated 8-hour O3 > 208 ug/m3, the 1-hour O3 average (also subject to
-   measured classification, unit, freshness, explicit coverage_verified, and
-   >=16h station sufficiency) must be used instead; if unavailable, O3 reports
-   insufficient_data rather than falling back to the 8-hour average.
-4. Open-ended Severe category (> BP_400):
-   Although the openpyxl-generated AQI-Calculator.xlsx workbook includes Band 6
-   upper bounds (e.g., PM2.5 251-380, O3 749-1000) without capping >500, CPCB's
-   published CUPS/82/2014-15 report defines Severe as open-ended ('250+', '430+',
-   etc.) without an official upper concentration breakpoint. This engine retains
-   the measured/truncated concentration, sets category='Severe' and
-   exceeds_severe_threshold=True, and withholds an unverified numeric score (None).
+Official CPCB methodology vs. inspected workbook & engineering assumptions:
+1. Sub-index formula & integer rounding (0-400 across Good..Very Poor):
+   Uses published CPCB stepped brackets and I_p = ((I_Hi - I_Lo)/(BP_Hi - BP_Lo)) *
+   (Cp - BP_Lo) + I_Lo with ROUND_HALF_UP integer rounding, matching Excel
+   ROUND(..., 0) in https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xlsx.
+2. Concentration precision / truncation (engineering assumption documented clearly):
+   Secondary CPCB summaries describe Cp as the truncated concentration, whereas
+   the inspected AQI-Calculator.xlsx workbook passes raw cell values into
+   MATCH(C, Conc_Low, 1) without TRUNC/ROUNDDOWN (causing un-truncated values
+   like PM2.5=30.999 or CO=1.099 to overshoot Good's 0-50 index band). Because
+   the original CUPS/82/2014-15 PDF could not be retrieved directly here, Aira
+   documents truncation to each pollutant's published breakpoint precision
+   (integer for PM2.5, PM10, NO2, SO2, O3, NH3; 0.1 for CO and Pb) as an
+   explicit engineering precision rule applied before bracket matching.
+3. Freshness & coverage fail-closed policy:
+   Requires explicit `is_stale=False` (rejecting `None` as `unverified_freshness`),
+   `coverage_verified=True`, prescribed averaging period, and `valid_hours_count`
+   in 16..24.
+4. Ozone (O3) 1-hour fallback above 208 ug/m3:
+   Uses 8-hour O3 when truncated Cp <= 208 ug/m3. When > 208 ug/m3, requires a
+   paired 1-hour O3 observation from the same verified station (`station_id`) within
+   the compatible 8-hour evaluation window ([T-8h, T+1h]), also satisfying
+   `is_stale=False`, `coverage_verified=True`, and `>=16` valid hours.
+5. Severe category boundary convention (> BP_400):
+   Published CPCB tables list Very Poor ending at BP_400 (e.g., 250 PM2.5) and
+   Severe as open-ended ('250+', '430+'), whereas AQI-Calculator.xlsx Band 6
+   starts at 251/431 with workbook-specific upper bounds and no >500 cap. Aira
+   treats truncated Cp <= BP_400 as Very Poor (400 max) and Cp > BP_400 as Severe,
+   retaining concentration + category='Severe' + exceeds_severe_threshold=True
+   while withholding an unverified numeric score (None).
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 import math
 
@@ -49,13 +52,15 @@ MAX_HOURS_IN_DAY = 24
 MIN_POLLUTANTS_REQUIRED = 3
 REQUIRED_PARTICULATES = frozenset({"pm2_5", "pm10"})
 O3_ONE_HOUR_FALLBACK_THRESHOLD = 208.0
+O3_WINDOW_LOOKBACK = timedelta(hours=8)
+O3_WINDOW_FUTURE_SKEW = timedelta(hours=1)
 
 METHODOLOGY_NOTES: list[str] = [
-    "Official CPCB stepped breakpoints (Good through Very Poor, AQI 0-400) with ROUND_HALF_UP integer rounding (verified against AQI-Calculator.xlsx ROUND(..., 0)).",
-    "Concentration truncation (Cp) applied before breakpoint lookup: integer (0 decimals) for PM2.5, PM10, NO2, SO2, O3, NH3; 0.1 (1 decimal) for CO and Pb.",
-    "O3 fallback rule: 8-hour O3 is used when <= 208 ug/m3; when > 208 ug/m3, a verified 1-hour O3 reading (>=16h station capture) is required and 8-hour scoring is withheld.",
-    "Severe (>BP_400) intervals are open-ended in published CPCB CUPS/82/2014-15 tables; category='Severe' and measured concentration are retained while exact numeric AQI is withheld.",
-    "Fail-closed sufficiency: coverage_verified=True, >=16 valid hours, and >=3 valid pollutants including PM2.5 or PM10 are required.",
+    "Official CPCB stepped breakpoints (Good through Very Poor, AQI 0-400) with ROUND_HALF_UP integer rounding (matching ROUND(..., 0) in AQI-Calculator.xlsx).",
+    "Engineering precision assumption: concentrations are truncated toward zero to published table precision (integer for PM2.5/PM10/NO2/SO2/O3/NH3; 0.1 for CO/Pb) before lookup; AQI-Calculator.xlsx itself does not call TRUNC.",
+    "Fail-closed freshness & coverage: explicit is_stale=False, coverage_verified=True, and 16-24 valid hours are required for every reading.",
+    "O3 fallback rule: 8-hour O3 is used when <= 208 ug/m3; when > 208 ug/m3, a verified 1-hour O3 reading from the same station_id and compatible [T-8h, T+1h] window is required.",
+    "Severe (>BP_400) boundary convention: truncated Cp <= BP_400 stays Very Poor (<=400); Cp > BP_400 is Severe with measured concentration retained and exact numeric AQI withheld.",
 ]
 
 
@@ -67,7 +72,6 @@ class PollutantSpec:
     averaging_period_hours: int
     truncation_decimals: int
     truncation_label: str
-    # Tuple of (bp_low, bp_high, aqi_low, aqi_high) for Good .. Very Poor (0-400)
     breakpoints: tuple[tuple[float, float, int, int], ...]
     severe_lower_threshold: float
 
@@ -234,7 +238,7 @@ def categorize_naqi(aqi_value: int) -> NaqiCategory:
 
 
 def truncate_concentration(value: float, decimals: int) -> float:
-    """Truncate concentration toward zero to CPCB breakpoint precision."""
+    """Truncate concentration toward zero to configured breakpoint precision."""
     quant = Decimal("1") if decimals == 0 else Decimal(f"1e-{decimals}")
     truncated = Decimal(str(value)).quantize(quant, rounding=ROUND_DOWN)
     return float(truncated)
@@ -244,11 +248,18 @@ def _round_half_up(value: float) -> int:
     return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def _build_metadata(
     item: NaqiPollutantInput, truncated_value: float | None
 ) -> PollutantObservationMetadata:
     return PollutantObservationMetadata(
         source=item.source,
+        station_id=item.station_id,
         classification=item.classification,
         raw_value=item.value if (item.value is not None and math.isfinite(item.value)) else None,
         truncated_value=truncated_value,
@@ -305,6 +316,7 @@ def _validate_observation(
         "valid_hours_count": item.valid_hours_count,
         "observed_at": item.observed_at,
         "source": item.source,
+        "station_id": item.station_id,
         "fallback_used": fallback_used,
         "fallback_reason": fallback_reason,
         "primary_metadata": primary_metadata,
@@ -330,6 +342,13 @@ def _validate_observation(
             **base_kwargs,
             status="invalid_value",
             reason="Concentration must be a finite, non-negative number.",
+        )
+
+    if item.is_stale is None:
+        return None, PollutantSubIndexResult(
+            **base_kwargs,
+            status="unverified_freshness",
+            reason="Measurement freshness could not be verified (is_stale is None); explicit is_stale=False is required.",
         )
 
     if item.is_stale is True:
@@ -381,8 +400,81 @@ def _validate_observation(
     return truncated, None
 
 
+def _validate_o3_fallback_pairing(
+    primary: NaqiPollutantInput,
+    fallback: NaqiPollutantInput,
+    spec: PollutantSpec,
+    primary_meta: PollutantObservationMetadata,
+    fallback_meta: PollutantObservationMetadata,
+    fallback_reason: str,
+) -> PollutantSubIndexResult | None:
+    """Verify pollutant identity, station identity, and evaluation window compatibility."""
+    fb_truncated = fallback_meta.truncated_value
+    base_kwargs = {
+        "pollutant": spec.canonical_name,
+        "classification": fallback.classification,
+        "raw_concentration": fallback_meta.raw_value,
+        "concentration": fb_truncated,
+        "truncation_precision": spec.truncation_label,
+        "unit": fallback.unit,
+        "required_unit": spec.required_unit,
+        "averaging_period_hours": fallback.averaging_period_hours,
+        "required_averaging_hours": 1,
+        "valid_hours_count": fallback.valid_hours_count,
+        "observed_at": fallback.observed_at,
+        "source": fallback.source,
+        "station_id": fallback.station_id,
+        "fallback_used": False,
+        "fallback_reason": fallback_reason,
+        "primary_metadata": primary_meta,
+        "fallback_metadata": fallback_meta,
+    }
+
+    if fallback.pollutant.strip().lower() != "o3":
+        return PollutantSubIndexResult(
+            **base_kwargs,
+            status="invalid_fallback_pollutant",
+            reason=f"O3 1-hour fallback must have pollutant 'o3', got '{fallback.pollutant}'.",
+        )
+
+    p_station = (primary.station_id or "").strip()
+    fb_station = (fallback.station_id or "").strip()
+    if not p_station or not fb_station:
+        return PollutantSubIndexResult(
+            **base_kwargs,
+            status="mismatched_station",
+            reason="Both 8-hour and 1-hour O3 readings must carry a verified station_id.",
+        )
+    if p_station.lower() != fb_station.lower():
+        return PollutantSubIndexResult(
+            **base_kwargs,
+            status="mismatched_station",
+            reason=f"O3 1-hour fallback station_id '{fb_station}' does not match 8-hour station_id '{p_station}'.",
+        )
+
+    if primary.observed_at is None or fallback.observed_at is None:
+        return PollutantSubIndexResult(
+            **base_kwargs,
+            status="incompatible_window",
+            reason="Both 8-hour and 1-hour O3 readings must include timestamps to verify a compatible evaluation window.",
+        )
+
+    p_utc = _to_utc(primary.observed_at)
+    fb_utc = _to_utc(fallback.observed_at)
+    if not (p_utc - O3_WINDOW_LOOKBACK <= fb_utc <= p_utc + O3_WINDOW_FUTURE_SKEW):
+        return PollutantSubIndexResult(
+            **base_kwargs,
+            status="incompatible_window",
+            reason=(
+                f"1-hour O3 timestamp ({fb_utc.isoformat()}) falls outside the 8-hour evaluation window ending at {p_utc.isoformat()}."
+            ),
+        )
+
+    return None
+
+
 def evaluate_pollutant_sub_index(item: NaqiPollutantInput) -> PollutantSubIndexResult:
-    """Validate eligibility, apply CPCB truncation, and compute sub-index for one pollutant."""
+    """Validate eligibility, apply truncation, and compute sub-index for one pollutant."""
     key = item.pollutant.strip().lower()
     spec = NAQI_SPECS.get(key)
     if spec is None:
@@ -394,6 +486,7 @@ def evaluate_pollutant_sub_index(item: NaqiPollutantInput) -> PollutantSubIndexR
             unit=item.unit,
             observed_at=item.observed_at,
             source=item.source,
+            station_id=item.station_id,
             reason=f"Pollutant '{item.pollutant}' is not part of the 8-pollutant CPCB NAQI specification.",
         )
 
@@ -441,6 +534,7 @@ def evaluate_pollutant_sub_index(item: NaqiPollutantInput) -> PollutantSubIndexR
                 valid_hours_count=item.valid_hours_count,
                 observed_at=item.observed_at,
                 source=item.source,
+                station_id=item.station_id,
                 fallback_used=False,
                 fallback_reason=fallback_reason,
                 primary_metadata=primary_meta,
@@ -454,13 +548,20 @@ def evaluate_pollutant_sub_index(item: NaqiPollutantInput) -> PollutantSubIndexR
             else None
         )
         fallback_meta = _build_metadata(fb, fb_trunc)
+
+        pair_error = _validate_o3_fallback_pairing(
+            item, fb, spec, primary_meta, fallback_meta, fallback_reason
+        )
+        if pair_error is not None:
+            return pair_error
+
         fb_validated, fb_rejection = _validate_observation(
             fb,
             spec,
             expected_avg_hours=1,
             primary_metadata=primary_meta,
             fallback_metadata=fallback_meta,
-            fallback_used=True,
+            fallback_used=False,
             fallback_reason=fallback_reason,
         )
         if fb_rejection is not None or fb_validated is None:
@@ -493,6 +594,7 @@ def evaluate_pollutant_sub_index(item: NaqiPollutantInput) -> PollutantSubIndexR
         valid_hours_count=active_item.valid_hours_count,
         observed_at=active_item.observed_at,
         source=active_item.source,
+        station_id=active_item.station_id,
         sub_index=sub_index,
         raw_sub_index=raw_sub_index,
         category=category,

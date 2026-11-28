@@ -28,16 +28,20 @@ from app.services.naqi import (
 )
 
 
+_DEFAULT_OBS_TIME = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
+
+
 def _measured(
     pollutant: str,
     value: float | None,
     unit: str | None = None,
     avg_hours: int | None = None,
     valid_hours: int | None = 20,
-    is_stale: bool = False,
+    is_stale: bool | None = False,
     coverage_verified: bool = True,
     source: str = "verified_station",
-    observed_at: datetime | None = None,
+    station_id: str | None = "cpcb-dl-004",
+    observed_at: datetime | None = _DEFAULT_OBS_TIME,
     fallback_reading: NaqiPollutantInput | None = None,
 ) -> NaqiPollutantInput:
     spec = NAQI_SPECS.get(pollutant)
@@ -52,6 +56,7 @@ def _measured(
         is_stale=is_stale,
         coverage_verified=coverage_verified,
         source=source,
+        station_id=station_id,
         fallback_reading=fallback_reading,
     )
 
@@ -155,8 +160,8 @@ def test_truncation_changes_resulting_sub_index_vs_raw_or_rounded_input() -> Non
 
 
 def test_ozone_one_hour_fallback_at_and_above_208() -> None:
-    now = datetime.now(timezone.utc)
-    fb_time = now - timedelta(minutes=15)
+    now = _DEFAULT_OBS_TIME
+    fb_time = now - timedelta(minutes=30)
 
     # 208.9 truncates to 208 -> does NOT exceed 208 -> stays on 8-hour O3 (300 Poor)
     at_208 = evaluate_pollutant_sub_index(_measured("o3", 208.9, avg_hours=8))
@@ -166,13 +171,14 @@ def test_ozone_one_hour_fallback_at_and_above_208() -> None:
     assert at_208.category == "Poor"
     assert at_208.fallback_used is False
 
-    # 209.2 truncates to 209 -> exceeds 208 -> uses 1-hour fallback reading
+    # Valid paired observations from two different endpoints of the same monitoring station
     fallback_1h = _measured(
         "o3",
         240.8,
         avg_hours=1,
         valid_hours=18,
-        source="cpcb_1h_feed",
+        source="cpcb_1h_endpoint",
+        station_id="CPCB-DL-004",
         observed_at=fb_time,
     )
     above_208 = evaluate_pollutant_sub_index(
@@ -181,7 +187,8 @@ def test_ozone_one_hour_fallback_at_and_above_208() -> None:
             209.2,
             avg_hours=8,
             valid_hours=20,
-            source="cpcb_8h_feed",
+            source="cpcb_8h_endpoint",
+            station_id="cpcb-dl-004",
             observed_at=now,
             fallback_reading=fallback_1h,
         )
@@ -193,14 +200,102 @@ def test_ozone_one_hour_fallback_at_and_above_208() -> None:
     assert above_208.raw_concentration == 240.8
     assert above_208.sub_index == 307
     assert above_208.category == "Very Poor"
-    assert above_208.source == "cpcb_1h_feed"
+    assert above_208.source == "cpcb_1h_endpoint"
+    assert above_208.station_id == "CPCB-DL-004"
     assert above_208.observed_at == fb_time
     assert above_208.primary_metadata is not None
+    assert above_208.primary_metadata.source == "cpcb_8h_endpoint"
+    assert above_208.primary_metadata.station_id == "cpcb-dl-004"
     assert above_208.primary_metadata.truncated_value == 209.0
     assert above_208.primary_metadata.averaging_period_hours == 8
     assert above_208.fallback_metadata is not None
+    assert above_208.fallback_metadata.source == "cpcb_1h_endpoint"
     assert above_208.fallback_metadata.truncated_value == 240.0
     assert above_208.fallback_metadata.averaging_period_hours == 1
+
+
+def test_ozone_fallback_pairing_rejects_mismatched_pollutant_station_and_window() -> None:
+    now = _DEFAULT_OBS_TIME
+
+    # Wrong fallback pollutant
+    wrong_pol = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 220.0, avg_hours=8, observed_at=now,
+            fallback_reading=_measured("no2", 240.0, avg_hours=1, observed_at=now),
+        )
+    )
+    assert wrong_pol.status == "invalid_fallback_pollutant"
+    assert wrong_pol.sub_index is None
+
+    # Different station IDs
+    diff_station = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 220.0, avg_hours=8, station_id="cpcb-dl-004", observed_at=now,
+            fallback_reading=_measured("o3", 240.0, avg_hours=1, station_id="cpcb-dl-009", observed_at=now),
+        )
+    )
+    assert diff_station.status == "mismatched_station"
+    assert diff_station.sub_index is None
+
+    # Missing station ID
+    no_station = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 220.0, avg_hours=8, station_id=None, observed_at=now,
+            fallback_reading=_measured("o3", 240.0, avg_hours=1, station_id="cpcb-dl-004", observed_at=now),
+        )
+    )
+    assert no_station.status == "mismatched_station"
+
+    # Incompatible evaluation window (>8h prior, >1h future, or missing timestamp)
+    too_old = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 220.0, avg_hours=8, observed_at=now,
+            fallback_reading=_measured("o3", 240.0, avg_hours=1, observed_at=now - timedelta(hours=10)),
+        )
+    )
+    assert too_old.status == "incompatible_window"
+    assert too_old.sub_index is None
+
+    too_future = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 220.0, avg_hours=8, observed_at=now,
+            fallback_reading=_measured("o3", 240.0, avg_hours=1, observed_at=now + timedelta(hours=2)),
+        )
+    )
+    assert too_future.status == "incompatible_window"
+
+    missing_ts = evaluate_pollutant_sub_index(
+        _measured(
+            "o3", 220.0, avg_hours=8, observed_at=now,
+            fallback_reading=_measured("o3", 240.0, avg_hours=1, observed_at=None),
+        )
+    )
+    assert missing_ts.status == "incompatible_window"
+
+
+def test_unknown_freshness_fails_closed_for_primary_overall_and_fallback() -> None:
+    # Primary reading with is_stale=None cannot be scored
+    unknown_pm25 = evaluate_pollutant_sub_index(_measured("pm2_5", 75.0, is_stale=None))
+    assert unknown_pm25.status == "unverified_freshness"
+    assert unknown_pm25.sub_index is None
+
+    # Overall NAQI blocks when unknown freshness drops valid count below 3
+    overall = compute_indian_naqi([
+        _measured("pm2_5", 75.0, is_stale=None),
+        _measured("pm10", 120.0, is_stale=False),
+        _measured("no2", 50.0, is_stale=False),
+    ])
+    assert overall.status == "insufficient_data"
+    assert overall.aqi is None
+    assert overall.pollutant_results["pm2_5"].status == "unverified_freshness"
+
+    # O3 1-hour fallback with is_stale=None also fails closed
+    fb_unknown_freshness = _measured("o3", 240.0, avg_hours=1, is_stale=None)
+    o3_res = evaluate_pollutant_sub_index(
+        _measured("o3", 220.0, avg_hours=8, is_stale=False, fallback_reading=fb_unknown_freshness)
+    )
+    assert o3_res.status == "unverified_freshness"
+    assert o3_res.sub_index is None
 
 
 def test_ozone_fallback_missing_or_insufficient_coverage_blocks_8h_scoring() -> None:
