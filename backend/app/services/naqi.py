@@ -2,54 +2,66 @@
 
 No network I/O, no forecast substitution, and no LLMs.
 
-Official CPCB methodology vs. conflicting sources & engineering interpretations:
-1. Sub-index formula reconciliation (genuine conflict across CPCB sources; engineering
-   interpretation documented rather than forced to match conflicting examples):
-   - Primary inspected CPCB spreadsheet (`https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xlsx`,
-     `sheet1.xml` & `sheet2.xml`) uses published stepped breakpoints `(BP_Lo, BP_Hi, I_Lo, I_Hi)`
-     without subtracting 1 from `I_Lo` (`PM2.5` Band 2: `31..60 -> 51..100`) and evaluates
-     `ROUND(((I_Hi - I_Lo)/(BP_Hi - BP_Lo)) * (Cp - BP_Lo) + I_Lo, 0)`.
-     For `PM2.5`: `31 -> 51`, `34 -> 56` (raw `56.07`), `45 -> 75` (`74.66`), `58 -> 97` (`96.62`),
+Primary CPCB references inspected directly:
+- CPCB National Air Quality Index Final Report (`FINAL-REPORT_AQI_.pdf`,
+  https://www.cpcb.gov.in/displaypdf.php?id=bmF0aW9uYWwtYWlyLXF1YWxpdHktaW5kZXgvRklOQUwtUkVQT1JUX0FRSV8ucGRm):
+  * Section 3.3.4 (pp. 30-32) & Table 3.11 (p. 35): 8-pollutant breakpoints; 8-hour O3 for
+    Good..Poor (0-208 ug/m3) and `*One hourly monitoring (for mathematical calculation only)` for
+    Very Poor (209-748*) and Severe (748+*).
+  * Section 3.5 (p. 37): `Ip = [{(I_HI - I_LO)/(B_HI - B_LO)} * (Cp - B_LO)] + I_LO`, defining
+    `B_HI >= Cp`, `B_LO <= Cp`, `I_HI`, and `I_LO` with `"subtract one from ILO, if ILO is
+    greater than 50"`.
+  * Section 3.7 (p. 44): overall AQI requires >=3 pollutants including PM2.5 or PM10, and
+    `"a minimum of 16 hours' data is considered necessary for calculating subindex"`.
+- Official CPCB Excel calculator (`https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xlsx`,
+  `sheet1.xml` & `sheet2.xml`).
+
+Documented methodology comparisons & engineering interpretations:
+1. Sub-index formula reconciliation (genuine conflict across CPCB sources; retains inspected
+   workbook formula as an explicit **engineering interpretation**):
+   - Inspected `AQI-Calculator.xlsx` evaluates `ROUND(((I_Hi - I_Lo)/(BP_Hi - BP_Lo)) *
+     (Cp - BP_Lo) + I_Lo, 0)` on discrete stepped breakpoints without subtracting 1 from `I_Lo`
+     (`PM2.5` Band 2: `31..60 -> 51..100`), giving `31 -> 51`, `34 -> 56` (`56.07`), `45 -> 75`
+     (`74.66`), `58 -> 97` (`96.62`), `60 -> 100`.
+   - CPCB Final Report Section 3.5 instructs `"subtract one from ILO, if ILO is greater than 50"`.
+     Applied literally to `I_LO` alone over stepped `B_LO` (`50..100` over `31..60`), this yields
+     `31 -> 50`, `34 -> 55`, `45 -> 74`, contradicting both `31 -> 51` and `45 -> 75`.
+   - CPCB's September 2016 AQI bulletin gives PM2.5 examples `31 -> 51`, `34 -> 57`, `45 -> 75`,
      `60 -> 100`.
-   - CPCB `CUPS/82/2014-15` describes `"Subtract one from ILO, if ILO is greater than 50"`
-     (referenced from secondary citations; `FINAL-REPORT_AQI_.pdf` could not be retrieved directly
-     because CPCB endpoints returned SPA HTML or timed out), while CPCB's September 2016 AQI
-     bulletin worked examples cite `PM2.5 = 31 -> 51`, `34 -> 57`, `45 -> 75`, `60 -> 100`.
-   - Mathematical reconciliation shows those sources conflict and cannot be reconciled by a single
-     linear rule with `ROUND_HALF_UP`:
-       * Subtracting 1 from `I_Lo` alone (`50..100` over `31..60`) yields `31 -> 50`, `34 -> 55`,
-         `45 -> 74`, breaking both `31 -> 51` and `34 -> 57`.
-       * Subtracting 1 from `I_Lo` AND shifting `BP_Lo` to the continuous prior upper bound
-         `prev_BP_Hi = 30` (`50..100` over `30..60`, i.e., `50/30 * Cp`) yields `34 -> 57` (`56.67`),
-         `45 -> 75`, `58 -> 97` (`96.67`), `60 -> 100`, but yields `31 -> 52` (`51.67`), breaking
-         `31 -> 51`.
-       * Only mixing discrete category-floor lookup at `31 -> 51` with continuous `(30, 50)` linear
-         interpolation at `34, 45`, or replacing `ROUND` with `ceil` on stepped bounds (`ceil(56.07)=57`),
-         produces all four 2016 bulletin values simultaneously.
-   - Accordingly, Aira's use of the inspected `AQI-Calculator.xlsx` stepped `(BP_Lo, BP_Hi, I_Lo, I_Hi)`
-     formula + `ROUND_HALF_UP` is explicitly classified as a documented **engineering
-     interpretation**, not an ambiguity-free official CPCB formula.
+   - Alternatives reconciling parts of the conflict:
+       * Continuous prior-category lower anchor (`I_Lo - 1` AND `BP_Lo = prev_BP_Hi`, i.e.,
+         `50..100` over `30..60`, or `50/30 * Cp`): reproduces `34 -> 57` (`56.67`), `45 -> 75`,
+         `58 -> 97` (`96.67`), `60 -> 100`, but yields `31 -> 52` (`51.67`), contradicting `31 -> 51`.
+       * Stepped workbook bounds with `ceil` (`ceil(56.07) = 57`) matches all four integers, but
+         contradicts the workbook's explicit `ROUND(..., 0)` formula.
+   - No single linear rule with `ROUND_HALF_UP` reproduces all four 2016 examples simultaneously.
+     Aira retains the directly executable `AQI-Calculator.xlsx` formula and labels it a documented
+     **engineering interpretation** rather than claiming universal equivalence across all CPCB docs.
 2. Concentration precision / truncation (engineering precision assumption):
-   Secondary CPCB summaries describe `Cp` as truncated to published table precision, whereas the
-   inspected `AQI-Calculator.xlsx` workbook omits `TRUNC`/`ROUNDDOWN`. Because truncation prevents
-   fractional values (e.g. `PM2.5 = 30.999`, `CO = 1.099`, `Pb = 0.599`) from falling into stepped
-   table gaps or overshooting categories, Aira truncates `Cp` toward zero (`integer` for
-   PM2.5/PM10/NO2/SO2/O3/NH3; `0.1` for CO/Pb) before lookup.
+   Neither CPCB Final Report (Sections 2.2.1 / 3.5) nor `AQI-Calculator.xlsx` specifies an
+   explicit `TRUNC`/`ROUNDDOWN` step before interpolation. However, un-truncated fractional values
+   (e.g. `PM2.5 = 30.999`, `CO = 1.099`, `Pb = 0.599`) fall into gaps between discrete stepped
+   table bounds (`30/31`, `1.0/1.1`, `0.5/0.6`) or overshoot categories under Excel `MATCH`. Aira
+   truncates `Cp` toward zero (`integer` for PM2.5/PM10/NO2/SO2/O3/NH3; `0.1` for CO/Pb) before
+   lookup as an explicit engineering precision safeguard.
 3. Freshness, timezone, & coverage fail-closed policy:
    Requires explicit `is_stale=False`, `coverage_verified=True`, prescribed averaging period,
-   `valid_hours_count` in `16..24`, and timezone-aware timestamps (rejecting naive `datetime`).
-4. Ozone (O3) 1-hour fallback above 208 ug/m3:
-   Uses 8-hour O3 when truncated `Cp <= 208 ug/m3`. When `> 208 ug/m3`, requires a paired 1-hour O3
-   observation from the same verified station (`station_id`) with `is_stale=False`,
-   `coverage_verified=True`, `>=16` valid hours, and compatible evaluation window. Window pairing
-   prefers explicit `[window_start, window_end]` metadata when provided; only when explicit bounds
-   are absent does it infer compatibility from single timestamps via `[T-8h, T+1h]` as an
-   engineering pairing assumption.
+   `valid_hours_count` in `16..24` (per Final Report Section 3.7), and timezone-aware timestamps
+   (rejecting naive `datetime` and preserving explicit offsets such as `+05:30`).
+4. Ozone (O3) 1-hour fallback (`> 208 ug/m3`) & conservative 16-hour safeguard:
+   Per Section 3.3.4 and Table 3.11 footnote (`*One hourly monitoring (for mathematical
+   calculation only)`), 8-hour O3 is used for `<= 208 ug/m3` and 1-hour O3 is required when
+   truncated 8-hour `O3 > 208 ug/m3`. CPCB Sections 3.3.4, Table 3.11, and 3.7 do not conclusively
+   settle whether the general 16-hour sub-index rule applies to this special 1-hour O3 fallback,
+   nor do they specify a fixed pairing window. Accordingly, Aira retains same-station identity,
+   explicit `is_stale=False`, `coverage_verified=True`, `16-24` valid station hours (as an
+   explicitly labeled **conservative engineering safeguard**), and window compatibility preferring
+   explicit `[window_start, window_end]` metadata over the fallback `[T-8h, T+1h]` assumption.
 5. Severe category boundary convention (> BP_400):
-   Published CPCB tables list Very Poor ending at `BP_400` and Severe as open-ended (`250+`, etc.),
-   whereas `AQI-Calculator.xlsx` Band 6 uses workbook-specific upper bounds. Aira keeps truncated
-   `Cp <= BP_400` as Very Poor (`<=400`) and classifies `Cp > BP_400` as Severe with numeric score
-   withheld (`None`).
+   Table 3.11 lists Very Poor ending at `BP_400` and Severe as open-ended (`250+`, `430+`,
+   `748+*`, etc.), whereas `AQI-Calculator.xlsx` Band 6 supplies workbook-specific finite upper
+   bounds. Aira treats truncated `Cp <= BP_400` as Very Poor (`<=400`) and `Cp > BP_400` as Severe
+   with measured concentration retained and numeric score withheld (`None`).
 """
 
 from dataclasses import dataclass
@@ -74,11 +86,11 @@ O3_WINDOW_LOOKBACK = timedelta(hours=8)
 O3_WINDOW_FUTURE_SKEW = timedelta(hours=1)
 
 METHODOLOGY_NOTES: list[str] = [
-    "Engineering interpretation for sub-index interpolation: uses stepped breakpoints from inspected CPCB AQI-Calculator.xlsx with ROUND_HALF_UP (gives PM2.5 31->51, 34->56, 45->75, 60->100; conflicts with CPCB Sept 2016 bulletin 34->57 under continuous (30, 50) anchors, which in turn gives 31->52).",
-    "Engineering precision assumption: concentrations are truncated toward zero to published table precision (integer for PM2.5/PM10/NO2/SO2/O3/NH3; 0.1 for CO/Pb) before lookup; AQI-Calculator.xlsx itself does not call TRUNC.",
-    "Fail-closed freshness, timezone, & coverage: explicit is_stale=False, coverage_verified=True, 16-24 valid hours, and timezone-aware timestamps are required for every reading.",
-    "O3 fallback rule: 8-hour O3 is used when <= 208 ug/m3; when > 208 ug/m3, a verified 1-hour O3 reading from the same station_id is required, preferring explicit [window_start, window_end] bounds and otherwise applying the [T-8h, T+1h] engineering pairing assumption.",
-    "Severe (>BP_400) boundary convention: truncated Cp <= BP_400 stays Very Poor (<=400); Cp > BP_400 is Severe with measured concentration retained and exact numeric AQI withheld.",
+    "Engineering interpretation for sub-index interpolation: uses discrete stepped breakpoints and ROUND_HALF_UP from inspected CPCB AQI-Calculator.xlsx (PM2.5: 31->51, 34->56, 45->75, 60->100), documented transparently alongside CPCB Final Report Section 3.5 ('subtract one from ILO, if ILO > 50') and Sept 2016 bulletin (34->57 under continuous (30, 50) anchors, which yields 31->52).",
+    "Engineering precision assumption: concentrations are truncated toward zero to published table precision (integer for PM2.5/PM10/NO2/SO2/O3/NH3; 0.1 for CO/Pb) before lookup; neither Final Report Sections 2.2.1/3.5 nor AQI-Calculator.xlsx calls TRUNC.",
+    "Fail-closed freshness, timezone, & coverage (Final Report Section 3.7): explicit is_stale=False, coverage_verified=True, 16-24 valid hours, and timezone-aware timestamps are required.",
+    "O3 fallback rule (Section 3.3.4 / Table 3.11): 8-hour O3 is used when <= 208 ug/m3; when > 208 ug/m3, a same-station 1-hour O3 reading is required. Retaining 16-24h station coverage on the 1-hour fallback is a conservative engineering safeguard because Sections 3.7 and 3.11 do not conclusively exempt it; pairing prefers explicit [window_start, window_end] bounds and otherwise uses [T-8h, T+1h].",
+    "Severe (>BP_400, Table 3.11 open-ended category) convention: truncated Cp <= BP_400 stays Very Poor (<=400); Cp > BP_400 is Severe with measured concentration retained and exact numeric AQI withheld.",
 ]
 
 
@@ -414,12 +426,15 @@ def _validate_observation(
         )
 
     if not item.coverage_verified:
+        coverage_msg = (
+            f"Conservative engineering safeguard for 1-hour O3 fallback: upstream source must verify {expected_avg_hours}h averaging period and >={MIN_VALID_HOURS}h valid station coverage (CPCB Final Report Sections 3.7 and 3.11 do not conclusively exempt 1-hour O3)."
+            if fallback_reason is not None
+            else f"Upstream source does not establish {expected_avg_hours}h averaging period or >={MIN_VALID_HOURS}h valid data coverage."
+        )
         return None, PollutantSubIndexResult(
             **base_kwargs,
             status="unverified_coverage",
-            reason=(
-                f"Upstream source does not establish {expected_avg_hours}h averaging period or >={MIN_VALID_HOURS}h valid data coverage."
-            ),
+            reason=coverage_msg,
         )
 
     if item.averaging_period_hours != expected_avg_hours:
@@ -444,12 +459,15 @@ def _validate_observation(
         or item.valid_hours_count < MIN_VALID_HOURS
         or item.valid_hours_count > MAX_HOURS_IN_DAY
     ):
+        hours_msg = (
+            f"Conservative engineering safeguard: 1-hour O3 fallback also requires {MIN_VALID_HOURS}-{MAX_HOURS_IN_DAY} valid hours of station coverage (got {item.valid_hours_count}) because CPCB Final Report Section 3.7 states a general 16-hour sub-index rule without explicitly exempting Table 3.11's one-hourly O3 calculation."
+            if fallback_reason is not None
+            else f"CPCB Final Report Section 3.7 requires {MIN_VALID_HOURS}-{MAX_HOURS_IN_DAY} valid hours of coverage, got {item.valid_hours_count}."
+        )
         return None, PollutantSubIndexResult(
             **base_kwargs,
             status="insufficient_data",
-            reason=(
-                f"CPCB NAQI requires {MIN_VALID_HOURS}-{MAX_HOURS_IN_DAY} valid hours of coverage, got {item.valid_hours_count}."
-            ),
+            reason=hours_msg,
         )
 
     return truncated, None

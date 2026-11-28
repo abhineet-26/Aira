@@ -117,7 +117,7 @@ def test_cpcb_published_and_workbook_reference_examples() -> None:
 
 
 def test_cpcb_source_conflict_reconciliation_pm25_and_surrounding_breakpoints() -> None:
-    """Reconcile Sept 2016 bulletin (31->51, 34->57, 45->75, 60->100), CUPS ILO-1 rule, and workbook."""
+    """Reconcile Sept 2016 bulletin (31->51, 34->57, 45->75, 60->100), Report Sec 3.5 ILO-1, workbook ROUND, and ceil."""
     from decimal import Decimal, ROUND_HALF_UP
 
     def rhu(val: float) -> int:
@@ -129,7 +129,8 @@ def test_cpcb_source_conflict_reconciliation_pm25_and_surrounding_breakpoints() 
     engine_scores = {c: evaluate_pollutant_sub_index(_measured("pm2_5", c)).sub_index for c in sept_2016_inputs}
     assert engine_scores == {31.0: 51, 34.0: 56, 45.0: 75, 60.0: 100}
 
-    # 2. Subtract 1 from I_LO only (50..100 over 31..60): violates both 31->51 and 34->57 and 45->75.
+    # 2. CPCB Final Report Section 3.5 literal "subtract one from ILO, if ILO > 50" (50..100 over 31..60):
+    # violates 31->51, 34->57, and 45->75.
     ilo_minus_one_only = {c: rhu(((100 - 50) / (60 - 31)) * (c - 31) + 50) for c in sept_2016_inputs}
     assert ilo_minus_one_only == {31.0: 50, 34.0: 55, 45.0: 74, 60.0: 100}
 
@@ -138,7 +139,11 @@ def test_cpcb_source_conflict_reconciliation_pm25_and_surrounding_breakpoints() 
     continuous_anchor = {c: rhu(((100 - 50) / (60 - 30)) * (c - 30) + 50) for c in sept_2016_inputs}
     assert continuous_anchor == {31.0: 52, 34.0: 57, 45.0: 75, 60.0: 100}
 
-    # 4. Surrounding PM2.5 breakpoint transitions under Aira's truncation + workbook formula:
+    # 4. Stepped workbook bounds with ceil (matches Sept 2016 34->57 but conflicts with workbook ROUND(..., 0)):
+    stepped_ceil = {c: math.ceil(((100 - 51) / (60 - 31)) * (c - 31) + 51) for c in sept_2016_inputs}
+    assert stepped_ceil == {31.0: 51, 34.0: 57, 45.0: 75, 60.0: 100}
+
+    # 5. Surrounding PM2.5 breakpoint transitions under Aira's truncation + workbook formula:
     surrounding = [(29.9, 48), (30.0, 50), (30.999, 50), (31.0, 51), (59.999, 98), (60.0, 100), (60.999, 100), (61.0, 101)]
     for conc, expected_aqi in surrounding:
         res = evaluate_pollutant_sub_index(_measured("pm2_5", conc))
@@ -445,13 +450,24 @@ def test_ozone_fallback_missing_or_insufficient_coverage_blocks_8h_scoring() -> 
     assert no_fb.sub_index is None
     assert "1-hour" in (no_fb.reason or "")
 
-    # 1h fallback with <16h station coverage must also fail 16h sufficiency rule
-    insufficient_fb = _measured("o3", 250.0, avg_hours=1, valid_hours=14)
-    blocked = evaluate_pollutant_sub_index(
-        _measured("o3", 220.0, avg_hours=8, valid_hours=20, fallback_reading=insufficient_fb)
+    # 1h fallback with <16h station coverage is blocked under conservative engineering safeguard
+    for invalid_fb_hours in (1, 14):
+        insufficient_fb = _measured("o3", 250.0, avg_hours=1, valid_hours=invalid_fb_hours)
+        blocked = evaluate_pollutant_sub_index(
+            _measured("o3", 220.0, avg_hours=8, valid_hours=20, fallback_reading=insufficient_fb)
+        )
+        assert blocked.status == "insufficient_data"
+        assert blocked.sub_index is None
+        assert "conservative engineering safeguard" in (blocked.reason or "").lower()
+
+    # 1h fallback with exactly 16h station coverage passes
+    borderline_fb = _measured("o3", 250.0, avg_hours=1, valid_hours=16)
+    accepted_16h = evaluate_pollutant_sub_index(
+        _measured("o3", 220.0, avg_hours=8, valid_hours=20, fallback_reading=borderline_fb)
     )
-    assert blocked.status == "insufficient_data"
-    assert blocked.sub_index is None
+    assert accepted_16h.status == "valid"
+    assert accepted_16h.fallback_used is True
+    assert accepted_16h.sub_index == 309
 
     # 1h fallback exceeding Severe threshold (>748) -> Severe category, score withheld
     severe_fb = _measured("o3", 760.4, avg_hours=1, valid_hours=18)
