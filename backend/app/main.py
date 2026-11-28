@@ -176,7 +176,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     register_exception_handlers(application)
-    application.include_router(build_api_v1_router(include_household=not is_prod))
+    application.include_router(
+        build_api_v1_router(
+            include_household=not is_prod,
+            include_impact=not is_prod,
+        )
+    )
     return application
 
 

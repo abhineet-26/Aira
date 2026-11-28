@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
@@ -22,6 +23,10 @@ from app.db.base import Base
 PHASE5_MIGRATION_VERSION = "2026.05.1"
 PHASE5_MIGRATION_DESCRIPTION = (
     "Create schema_migrations, household_profiles, household_members, and indoor_observations tables."
+)
+PHASE7_MIGRATION_VERSION = "2026.07.1"
+PHASE7_MIGRATION_DESCRIPTION = (
+    "Create impact_events table with explicit provenance, timezone bucketing, and idempotency support."
 )
 
 
@@ -227,4 +232,104 @@ def apply_phase5_migrations(engine: Engine) -> list[str]:
             )
             session.commit()
             applied_now.append(PHASE5_MIGRATION_VERSION)
+    return applied_now
+
+
+class ImpactEventRecord(Base):
+    """Confirmed user action receipt with explicit calculation provenance and timezone metadata."""
+
+    __tablename__ = "impact_events"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_impact_events_idempotency_key"),
+        Index("ix_impact_events_occurred_at", "occurred_at"),
+        Index("ix_impact_events_local_date", "local_date"),
+        Index("ix_impact_events_domain_occurred", "action_domain", "occurred_at"),
+        Index("ix_impact_events_household_occurred", "household_id", "occurred_at"),
+        CheckConstraint("confirmed_completed = 1", name="ck_impact_events_confirmed_only"),
+        CheckConstraint(
+            "action_domain IN ('exposure_protection', 'emissions_reduction')",
+            name="ck_impact_events_action_domain",
+        ),
+        CheckConstraint(
+            "event_type IN ('indoor_source_control', 'clean_window_shift', "
+            "'mask_or_route_protection', 'commute_mode_shift', 'idling_avoidance')",
+            name="ck_impact_events_event_type",
+        ),
+        CheckConstraint(
+            "quantification_status IN ('quantified', 'qualitative', 'unquantified')",
+            name="ck_impact_events_quantification_status",
+        ),
+        CheckConstraint(
+            "avoided_emissions_kg_co2 IS NULL OR avoided_emissions_kg_co2 >= 0.0",
+            name="ck_impact_events_avoided_non_negative",
+        ),
+        CheckConstraint(
+            "hours_shifted IS NULL OR (hours_shifted >= 0.0 AND hours_shifted <= 12.0)",
+            name="ck_impact_events_hours_shifted_range",
+        ),
+        CheckConstraint(
+            "distance_km IS NULL OR (distance_km > 0.0 AND distance_km <= 500.0)",
+            name="ck_impact_events_distance_km_range",
+        ),
+        CheckConstraint(
+            "shifted_minutes IS NULL OR (shifted_minutes >= 5 AND shifted_minutes <= 720)",
+            name="ck_impact_events_shifted_minutes_range",
+        ),
+        CheckConstraint(
+            "duration_minutes IS NULL OR (duration_minutes >= 1 AND duration_minutes <= 1440)",
+            name="ck_impact_events_duration_minutes_range",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    household_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("household_profiles.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    action_domain: Mapped[str] = mapped_column(String(32), nullable=False)
+    confirmed_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=_utc_now)
+    event_timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="Asia/Kolkata")
+    local_date: Mapped[str] = mapped_column(String(10), nullable=False)
+
+    quantification_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    avoided_emissions_kg_co2: Mapped[float | None] = mapped_column(Float, nullable=True)
+    hours_shifted: Mapped[float | None] = mapped_column(Float, nullable=True)
+    distance_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    shifted_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    factor_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    method_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    structured_inputs: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    calculation_audit: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+def apply_phase7_migrations(engine: Engine) -> list[str]:
+    """Idempotently create Phase 7 tables and record migration version 2026.07.1.
+
+    Additive-only: preserves all existing Phase 5 tables and rows without destructive DDL.
+    Returns the list of migration versions newly applied during this call.
+    """
+    Base.metadata.create_all(bind=engine)
+    applied_now: list[str] = []
+    with Session(engine) as session:
+        existing = session.get(SchemaMigrationRecord, PHASE7_MIGRATION_VERSION)
+        if existing is None:
+            session.add(
+                SchemaMigrationRecord(
+                    version=PHASE7_MIGRATION_VERSION,
+                    description=PHASE7_MIGRATION_DESCRIPTION,
+                    applied_at=_utc_now(),
+                )
+            )
+            session.commit()
+            applied_now.append(PHASE7_MIGRATION_VERSION)
     return applied_now

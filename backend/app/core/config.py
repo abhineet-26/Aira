@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     indoor_future_clock_skew_minutes: int = Field(default=5, ge=0, le=60)
     # Must remain False in production until real user authentication & ownership ACLs exist
     enable_unauthenticated_household_api: bool = False
+    enable_unauthenticated_impact_api: bool = False
 
     # Server-only secrets (never serialized in responses or logs)
     data_gov_in_api_key: SecretStr | None = Field(
@@ -103,6 +104,11 @@ class Settings(BaseSettings):
         if self.env == "production" and self.enable_unauthenticated_household_api:
             raise ValueError(
                 "Unauthenticated household persistence API cannot be enabled in production; "
+                "implement authenticated ownership enforcement first."
+            )
+        if self.env == "production" and self.enable_unauthenticated_impact_api:
+            raise ValueError(
+                "Unauthenticated impact tracking API cannot be enabled in production; "
                 "implement authenticated ownership enforcement first."
             )
         if (

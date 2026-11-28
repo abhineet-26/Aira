@@ -54,10 +54,11 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
 
 
 def init_db(engine: Engine) -> None:
-    """Create registered schema tables safely and record Phase 5 migrations idempotently."""
-    from app.db.models import apply_phase5_migrations
+    """Create registered schema tables safely and record Phase 5 and Phase 7 migrations idempotently."""
+    from app.db.models import apply_phase5_migrations, apply_phase7_migrations
 
     apply_phase5_migrations(engine)
+    apply_phase7_migrations(engine)
 
 
 def check_db_ready(engine: Engine) -> bool:
