@@ -67,6 +67,11 @@ Copy `.env.example` to `.env` when configuring local environment overrides (`AIR
 - **SQLite / SQLAlchemy persistence (`schema_migrations` version `2026.05.1`):** Stores minimized household profiles, non-clinical member sensitivity roles, and room-level indoor observations with foreign-key `ON DELETE CASCADE`, `UTCDateTime` normalization, tri-state `NULL`/`False`/`True` capability preservation, `extra="forbid"` rejection of medical diagnoses, and `to_decision_engine_household()` adapting persisted records cleanly into Phase 4 without adding DB coupling to the decision engine.
 - **Privacy & access-control boundary:** Sensitive household fields, member names, and room observations are excluded from HTTP query strings and application logs; API responses explicitly state that the current backend instance operates in single-workspace unauthenticated mode without user authentication or multi-tenant isolation.
 
+#### Phase 6 Gemini AI Integration
+- `POST /api/v1/assistant/ask` — Server-side conversational explanation endpoint backed by Google Gemini Interactions API v1 (`POST https://generativelanguage.googleapis.com/v1/interactions`, default `model: "gemini-4-hydrogen"`, `store: false`, `x-goog-api-key` header configured via `GEMINI_API_KEY`).
+- **Strict safety & DB separation:** Accepts location + optional sanitized `household_summary`/`household_context` without querying Phase 5 DB tables directly. Phase 3 Indian NAQI and Phase 4 deterministic recommendations remain authoritative; Gemini only explains verified context and cannot invent readings, override safety/rankings, prescribe medical advice, or claim individual habits lower neighborhood ambient AQI.
+- **Guardrails & deterministic fallback:** Delimits untrusted `query`/`history` against prompt injection, scrubs sensitive inputs and API keys from logs, validates structured JSON outputs with Pydantic + anti-hallucination checks, and automatically falls back (`mode: "deterministic_fallback"`) when `GEMINI_API_KEY` is missing or the provider times out, rate-limits, errors, or fails validation.
+
 ## Implemented Screens
 
 - **Today (`today`)** — Household air briefing, station switcher, AQI/PM2.5 forecast chart, priority recommendations, family member cards, Ask Aira quick entry, and printable/downloadable family report.

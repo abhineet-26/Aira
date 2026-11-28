@@ -15,8 +15,10 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.db.session import create_db_engine, create_session_factory, init_db
 from app.providers.cpcb import CpcbDataGovProvider
+from app.providers.gemini import GeminiInteractionsProvider
 from app.providers.open_meteo import OpenMeteoForecastProvider, OpenMeteoGeocodingProvider
 from app.providers.openaq import OpenAqV3Provider
+from app.services.assistant import AssistantService
 from app.services.environmental import EnvironmentalDataService
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -52,6 +54,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if resolved_settings.openaq_api_key
             else None
         )
+        gemini_key = (
+            resolved_settings.gemini_api_key.get_secret_value()
+            if resolved_settings.gemini_api_key
+            else None
+        )
         environmental_service = EnvironmentalDataService(
             geocoder=OpenMeteoGeocodingProvider(
                 http_client,
@@ -82,11 +89,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             observation_stale_minutes=resolved_settings.observation_stale_minutes,
             forecast_stale_minutes=resolved_settings.forecast_stale_minutes,
         )
+        assistant_provider = (
+            GeminiInteractionsProvider(
+                http_client,
+                api_key=gemini_key,
+                model=resolved_settings.gemini_model,
+                timeout_seconds=resolved_settings.gemini_timeout_seconds,
+                max_output_tokens=resolved_settings.gemini_max_output_tokens,
+            )
+            if gemini_key
+            else None
+        )
+        assistant_service = AssistantService(
+            model_provider=assistant_provider,
+            model_name=resolved_settings.gemini_model,
+        )
 
         app_instance.state.db_engine = engine
         app_instance.state.session_factory = create_session_factory(engine)
         app_instance.state.http_client = http_client
         app_instance.state.environmental_service = environmental_service
+        app_instance.state.assistant_service = assistant_service
         logger.info(
             "Aira backend initialized",
             extra={"environment": resolved_settings.env},

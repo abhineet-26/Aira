@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     )
     openaq_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAQ_API_KEY")
     gemini_api_key: SecretStr | None = Field(default=None, validation_alias="GEMINI_API_KEY")
+    gemini_model: str = Field(default="gemini-4-hydrogen", min_length=1, max_length=80)
+    gemini_timeout_seconds: float = Field(default=12.0, gt=0.0, le=60.0)
+    gemini_max_output_tokens: int = Field(default=512, ge=64, le=4096)
 
     @field_validator("log_level", mode="before")
     @classmethod
