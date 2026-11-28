@@ -601,8 +601,45 @@ def test_request_validation_and_recommendations_endpoint(tmp_path) -> None:
 
 
 def test_forecast_pollutant_level_freshness_enforced_with_fresh_bundle() -> None:
-    # 0. Stale bundle + individually fresh pollutant flags -> bundle precedence makes pollutant freshness 'stale'
-    #    and excludes all current and hourly forecast values from recommendations
+    # 0a. Stale-status bundle (status="stale", classification="forecast", freshness.is_stale=False)
+    #     with individually fresh pollutants and hourly windows -> MUST report 'stale' and exclude all values
+    stale_status_fx = _build_fixture(
+        naqi_status="unavailable",
+        station_status="unavailable",
+        forecast_status="available",
+        forecast_stale=False,
+        forecast_pm25=240.0,
+        forecast_pm10=380.0,
+    )
+    stale_status_fx.snapshot.forecast.status = "stale"
+    stale_status_fx.snapshot.forecast.current_pollutants["pm2_5"].is_stale = False
+    stale_status_fx.snapshot.forecast.current_pollutants["pm10"].is_stale = False
+    for h_pt in stale_status_fx.snapshot.forecast.hourly:
+        h_pt.pollutants["pm2_5"].is_stale = False
+    res_stale_status = evaluate_recommendations(stale_status_fx)
+    assert res_stale_status.evidence.forecast_status == "stale"
+    assert res_stale_status.evidence.forecast_bundle_freshness_status == "stale"
+    assert res_stale_status.evidence.forecast_pollutant_freshness_status == "stale"
+    assert [r.id for r in res_stale_status.recommendations] == ["EXP-LOWCOST-UNVERIFIED-GENERAL"]
+
+    # Also verify stale-status bundle cannot supply hourly windows even when Poor NAQI is valid
+    stale_status_with_naqi = _build_fixture(
+        naqi_status="valid",
+        naqi_value=240,
+        naqi_category="Poor",
+        station_pm25=105.0,
+        forecast_status="available",
+        forecast_stale=False,
+        forecast_pm25=110.0,
+        household=HouseholdContextInput(outdoor_exercise_planned=True),
+    )
+    stale_status_with_naqi.snapshot.forecast.status = "stale"
+    res_stale_hourly = evaluate_recommendations(stale_status_with_naqi)
+    assert res_stale_hourly.evidence.forecast_bundle_freshness_status == "stale"
+    assert res_stale_hourly.evidence.forecast_pollutant_freshness_status == "stale"
+    assert all(r.id != "EXP-OUTDOOR-RETIME-MODERATE" for r in res_stale_hourly.recommendations)
+
+    # 0b. Stale bundle via freshness.is_stale=True + individually fresh pollutant flags -> 'stale'
     stale_bundle_fresh_entries = _build_fixture(
         naqi_status="unavailable",
         station_status="unavailable",

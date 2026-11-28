@@ -128,7 +128,9 @@ def _assess_forecast_bundle_freshness(snapshot: EnvironmentalSnapshot) -> str:
     fc = snapshot.forecast
     if fc.status in {"unavailable", "unconfigured"} or fc.classification != "forecast":
         return "unavailable"
-    return "stale" if fc.freshness.is_stale else "fresh"
+    if fc.status == "stale" or fc.freshness.is_stale:
+        return "stale"
+    return "fresh"
 
 
 def _assess_forecast_pollutant_freshness(snapshot: EnvironmentalSnapshot) -> str:
@@ -136,16 +138,16 @@ def _assess_forecast_pollutant_freshness(snapshot: EnvironmentalSnapshot) -> str
 
     Precedence rules:
     1. Unavailable / non-forecast containing bundle -> "unavailable".
-    2. Stale containing bundle (`fc.freshness.is_stale=True`) -> "stale", overriding
-       individual `PollutantMeasurement.is_stale=False` flags so a stale bundle never reports
-       pollutants as "fresh".
+    2. Stale containing bundle (`fc.status == "stale"` or `fc.freshness.is_stale=True`) ->
+       "stale", overriding individual `PollutantMeasurement.is_stale=False` flags so a stale
+       bundle never reports pollutants as "fresh".
     3. Otherwise aggregate `is_stale` across finite, non-negative forecast pollutant values;
        invalid/non-finite/negative values are ignored and cannot produce a "fresh" status.
     """
     fc = snapshot.forecast
     if fc.status in {"unavailable", "unconfigured"} or fc.classification != "forecast":
         return "unavailable"
-    if fc.freshness.is_stale:
+    if fc.status == "stale" or fc.freshness.is_stale:
         return "stale"
     flags = [
         m.is_stale
