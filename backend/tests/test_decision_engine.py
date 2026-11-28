@@ -914,3 +914,85 @@ def test_indoor_observation_freshness_and_classification_rules() -> None:
     assert mixed_obs.evidence.household_context.estimated_indoor_zones == 1
     purifier = next(r for r in mixed_obs.recommendations if r.id == "EXP-PURIFIER-RUN-HIGH")
     assert any("95" in c.summary and "300" not in c.summary and "250" not in c.summary for c in purifier.supporting_evidence)
+
+
+# ---------------------------------------------------------------------------
+# Phase 9 regression — exact indoor stale boundary (60 min threshold)
+# ---------------------------------------------------------------------------
+
+def test_indoor_exact_stale_boundary_60_minutes() -> None:
+    """An observation exactly at the stale threshold (60 min) must be fresh; 61 min must be stale."""
+    def _eval(age_minutes: int):
+        return evaluate_recommendations(
+            _build_fixture(
+                naqi_status="valid",
+                naqi_value=38,
+                naqi_category="Good",
+                station_pm25=20.0,
+                station_pm10=35.0,
+                forecast_pm25=24.0,
+                forecast_pm10=38.0,
+                household=HouseholdContextInput(
+                    has_hepa_purifier=True,
+                    indoor_observations=[
+                        IndoorObservationInput(
+                            zone_name="Bedroom",
+                            pm2_5=180.0,
+                            classification="measured",
+                            observed_at=_NOW - timedelta(minutes=age_minutes),
+                            is_stale=False,
+                        )
+                    ],
+                ),
+            )
+        )
+
+    at_threshold = _eval(60)
+    assert at_threshold.evidence.indoor_status == "fresh_measured", (
+        f"60-min-old observation should be fresh; got {at_threshold.evidence.indoor_status}"
+    )
+    assert at_threshold.evidence.household_context.fresh_measured_indoor_zones == 1
+
+    just_over = _eval(61)
+    assert just_over.evidence.indoor_status == "stale_measured", (
+        f"61-min-old observation should be stale; got {just_over.evidence.indoor_status}"
+    )
+    assert just_over.evidence.household_context.fresh_measured_indoor_zones == 0
+    assert just_over.evidence.household_context.stale_measured_indoor_zones == 1
+
+
+def test_indoor_exact_future_clock_skew_boundary_5_minutes() -> None:
+    """An observation +5 min ahead is within allowed skew; +6 min ahead is excluded as unavailable."""
+    def _eval(skew_minutes: int):
+        return evaluate_recommendations(
+            _build_fixture(
+                naqi_status="valid",
+                naqi_value=38,
+                naqi_category="Good",
+                station_pm25=20.0,
+                station_pm10=35.0,
+                forecast_pm25=24.0,
+                forecast_pm10=38.0,
+                household=HouseholdContextInput(
+                    has_hepa_purifier=True,
+                    indoor_observations=[
+                        IndoorObservationInput(
+                            zone_name="Bedroom",
+                            pm2_5=180.0,
+                            classification="measured",
+                            observed_at=_NOW + timedelta(minutes=skew_minutes),
+                            is_stale=False,
+                        )
+                    ],
+                ),
+            )
+        )
+
+    at_skew_limit = _eval(5)
+    assert at_skew_limit.evidence.indoor_status == "fresh_measured"
+    assert at_skew_limit.evidence.household_context.fresh_measured_indoor_zones == 1
+
+    past_skew_limit = _eval(6)
+    assert past_skew_limit.evidence.indoor_status == "unavailable"
+    assert past_skew_limit.evidence.household_context.fresh_measured_indoor_zones == 0
+    assert past_skew_limit.evidence.household_context.unavailable_or_invalid_indoor_zones == 1

@@ -20,10 +20,14 @@ from app.services.environmental import EnvironmentalDataService
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
 
+_ALLOWED_NON_PRODUCTION_ENVS = ("development", "test")
+
+
 def _require_production_assistant_access(request: Request) -> None:
-    """Fail closed against unrestricted anonymous Gemini spend in production."""
+    """Fail closed against unrestricted anonymous Gemini spend in production or unconfigured runtimes."""
     settings = getattr(request.app.state, "settings", None)
-    if settings is None or settings.env != "production":
+    env = getattr(settings, "env", None)
+    if env in _ALLOWED_NON_PRODUCTION_ENVS:
         return
 
     mode = getattr(settings, "gemini_public_access_mode", "disabled")

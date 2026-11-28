@@ -17,6 +17,7 @@ import {
   resolveApiBaseUrl,
   resolveInitialDataMode,
 } from '../apiClient';
+import { readStorageSafe } from '../airaService';
 import type {
   BackendAirQualityInterpretationResponse,
   BackendAskAiraResponse,
@@ -635,4 +636,58 @@ test('adaptAskAiraRequest omits mock AQI numbers and adaptAskAiraResponse preser
   assert.equal(mapped.cards?.length, 1);
   assert.equal(mapped.cards?.[0].recommendationId, 'shift_outdoor_exercise_window');
   assert.equal(mapped.cards?.[0].actionKind, 'park-alert');
+});
+
+
+test('readStorageSafe safely falls back on malformed JSON and mismatched shapes', () => {
+  const store = new Map<string, string>();
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage: Storage }).localStorage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+
+  try {
+    store.set('bad_json', '{not-valid-json');
+    assert.deepEqual(readStorageSafe('bad_json', ['ok']), ['ok']);
+
+    store.set('null_json', 'null');
+    assert.deepEqual(readStorageSafe('null_json', ['ok']), ['ok']);
+    assert.deepEqual(readStorageSafe('null_json', { a: 1 }), { a: 1 });
+    assert.equal(readStorageSafe('null_json', false), false);
+
+    store.set('obj_for_arr', '{"not":"array"}');
+    assert.deepEqual(readStorageSafe('obj_for_arr', ['fallback']), ['fallback']);
+
+    store.set('arr_for_obj', '[1,2,3]');
+    assert.deepEqual(readStorageSafe('arr_for_obj', { x: 1 }), { x: 1 });
+
+    store.set('str_for_bool', '"true"');
+    assert.equal(readStorageSafe('str_for_bool', true), true);
+
+    store.set('valid_arr', '["a","b"]');
+    assert.deepEqual(readStorageSafe('valid_arr', ['fallback']), ['a', 'b']);
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
 });

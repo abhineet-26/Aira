@@ -66,14 +66,30 @@ const STORAGE_KEYS = {
   liveChatHistory: 'aira_chat_history_live_v1',
 };
 
-function readStorage<T>(key: string, fallback: T): T {
+export function readStorageSafe<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(fallback)) {
+      return Array.isArray(parsed) ? (parsed as T) : fallback;
+    }
+    if (typeof fallback === 'boolean') {
+      return typeof parsed === 'boolean' ? (parsed as T) : fallback;
+    }
+    if (fallback !== null && typeof fallback === 'object') {
+      return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as T)
+        : fallback;
+    }
+    return parsed === null || parsed === undefined ? fallback : (parsed as T);
   } catch {
     return fallback;
   }
+}
+
+function readStorage<T>(key: string, fallback: T): T {
+  return readStorageSafe(key, fallback);
 }
 
 function writeStorage<T>(key: string, value: T): void {

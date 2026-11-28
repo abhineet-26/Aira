@@ -800,7 +800,7 @@ def test_http_route_ask_aira_success_and_fallback_and_errors(tmp_path) -> None:
             status_code=404,
         )
     )
-    app_404 = _build_test_app(env_service=not_found_env)
+    app_404 = _build_test_app(env_service=not_found_env, settings=settings)
     with TestClient(app_404) as client:
         r_404 = client.post(
             "/api/v1/assistant/ask",
@@ -914,3 +914,33 @@ def test_assistant_production_fail_closed_and_gateway_guard(tmp_path) -> None:
         )
         assert ok_hdr.status_code == 200
         assert ok_hdr.json()["mode"] == "gemini_grounded"
+
+
+# ---------------------------------------------------------------------------
+# Phase 9 regression — missing-settings must fail closed on /assistant/ask
+# ---------------------------------------------------------------------------
+
+def test_assistant_missing_settings_fails_closed(tmp_path) -> None:
+    """When app.state.settings is absent, the guard must fail closed (503), not permit access."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import app.api.v1.assistant as assistant_api
+    from app.core.errors import register_exception_handlers
+
+    snapshot, _, _ = _build_context()
+    env_service = _StubEnvService(snapshot=snapshot)
+
+    missing_settings_app = FastAPI()
+    register_exception_handlers(missing_settings_app)
+    missing_settings_app.include_router(assistant_api.router, prefix="/api/v1")
+    missing_settings_app.state.environmental_service = env_service
+
+    with TestClient(missing_settings_app, raise_server_exceptions=False) as client:
+        resp = client.post(
+            "/api/v1/assistant/ask",
+            json={"query": "Is it safe outside?", "location": "Delhi"},
+        )
+        assert resp.status_code == 503, (
+            f"Expected 503 for missing settings, got {resp.status_code}: {resp.text}"
+        )
+        assert resp.json()["code"] == "assistant_disabled_in_production"

@@ -782,3 +782,21 @@ def test_air_quality_interpretation_endpoint(tmp_path) -> None:
         assert body["indian_naqi"]["status"] == "unavailable"
         assert body["indian_naqi"]["aqi"] is None
         assert body["forecast_context"]["model_indices"][0]["is_indian_naqi"] is False
+
+
+# ---------------------------------------------------------------------------
+# Phase 9 regression — float("inf") and negative concentration edge cases
+# ---------------------------------------------------------------------------
+
+def test_inf_and_very_negative_concentration_treated_as_invalid_value() -> None:
+    """float('inf'), float('-inf'), and large negative values must yield 'invalid_value'."""
+    assert evaluate_pollutant_sub_index(_measured("pm2_5", float("inf"))).status == "invalid_value"
+    assert evaluate_pollutant_sub_index(_measured("pm2_5", float("-inf"))).status == "invalid_value"
+    assert evaluate_pollutant_sub_index(_measured("pm10", -1.0)).status == "invalid_value"
+    # Inf propagated into overall NAQI must not produce a numeric AQI
+    overall = compute_indian_naqi([
+        _measured("pm2_5", float("inf")),
+        _measured("pm10", 120.0),
+        _measured("no2", 60.0),
+    ])
+    assert overall.aqi is None

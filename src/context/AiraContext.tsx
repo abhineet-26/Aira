@@ -227,6 +227,14 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
   backendHouseholdRef.current = backendHousehold;
   const liveHouseholdRef = useRef<HouseholdProfile>(liveHousehold);
   liveHouseholdRef.current = liveHousehold;
+  const dataModeRef = useRef<DataMode>(dataMode);
+  dataModeRef.current = dataMode;
+
+  // Monotonic request sequence counters prevent out-of-order async responses from overwriting newer state.
+  const householdReqSeqRef = useRef<number>(0);
+  const envReqSeqRef = useRef<number>(0);
+  const recReqSeqRef = useRef<number>(0);
+  const impactReqSeqRef = useRef<number>(0);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -246,6 +254,11 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setDataMode = useCallback(
     (nextMode: DataMode) => {
+      // Invalidate any in-flight live requests when switching mode.
+      householdReqSeqRef.current += 1;
+      envReqSeqRef.current += 1;
+      recReqSeqRef.current += 1;
+      impactReqSeqRef.current += 1;
       persistDataMode(nextMode);
       setDataModeState(nextMode);
       showToast(
@@ -290,6 +303,10 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Hydrate persisted backend household profile in live mode
   const refreshHousehold = useCallback(async () => {
     if (dataMode !== 'live') return;
+    const reqId = ++householdReqSeqRef.current;
+    const isStale = () =>
+      reqId !== householdReqSeqRef.current || dataModeRef.current !== 'live';
+
     setHouseholdSyncStatus('loading');
     setHouseholdSyncError(null);
 
@@ -300,6 +317,7 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           profile = await defaultApiClient.getHouseholdProfile(storedId);
         } catch (err) {
+          if (isStale()) return;
           if (err instanceof AiraApiError && err.isHouseholdDisabledInProduction) {
             setBackendHousehold(null);
             setHouseholdSyncStatus('disabled_in_production');
@@ -315,13 +333,16 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
+      if (isStale()) return;
       if (!profile) {
         const list = await defaultApiClient.listHouseholdProfiles(10, 0);
+        if (isStale()) return;
         if (list.length > 0) {
           profile = list[0];
         }
       }
 
+      if (isStale()) return;
       if (profile) {
         writeStoredHouseholdId(profile.id);
         setBackendHousehold(profile);
@@ -332,6 +353,7 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setHouseholdSyncStatus('local_draft');
       }
     } catch (err) {
+      if (isStale()) return;
       if (err instanceof AiraApiError && err.isHouseholdDisabledInProduction) {
         setBackendHousehold(null);
         setHouseholdSyncStatus('disabled_in_production');
@@ -360,15 +382,21 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const targetLoc = (locationOverride ?? liveHouseholdRef.current.location).trim();
       if (!targetLoc) return;
 
+      const reqId = ++envReqSeqRef.current;
+      const isStale = () =>
+        reqId !== envReqSeqRef.current || dataModeRef.current !== 'live';
+
       setEnvStatus('loading');
       setEnvError(null);
       try {
         const mapped = await airQualityService.getLiveEnvironmental({ location: targetLoc });
+        if (isStale()) return;
         setLiveEnv(mapped.view);
         setLiveHourlyForecast(mapped.hourlyForecast);
         setLiveTrend24h(mapped.trendSeries);
         setEnvStatus('ready');
       } catch (err) {
+        if (isStale()) return;
         setLiveEnv(null);
         setLiveHourlyForecast([]);
         setLiveTrend24h([]);
@@ -394,6 +422,10 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const targetLoc = liveHouseholdRef.current.location.trim();
     if (!targetLoc) return;
 
+    const reqId = ++recReqSeqRef.current;
+    const isStale = () =>
+      reqId !== recReqSeqRef.current || dataModeRef.current !== 'live';
+
     setRecStatus('loading');
     setRecError(null);
     try {
@@ -409,9 +441,11 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         max_recommendations: 10,
         include_general_precaution_when_unavailable: true,
       });
+      if (isStale()) return;
       setLiveRecommendations(result);
       setRecStatus('ready');
     } catch (err) {
+      if (isStale()) return;
       setLiveRecommendations(null);
       setRecStatus('error');
       setRecError(
@@ -723,6 +757,10 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshImpact = useCallback(
     async (periodOverride?: BackendReceiptPeriod) => {
       if (dataMode !== 'live') return;
+      const reqId = ++impactReqSeqRef.current;
+      const isStale = () =>
+        reqId !== impactReqSeqRef.current || dataModeRef.current !== 'live';
+
       const targetPeriod = periodOverride ?? impactPeriod;
       const tz =
         liveEnv?.resolvedLocation?.timezone ||
@@ -748,10 +786,12 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
             householdId,
           }),
         ]);
+        if (isStale()) return;
         setLiveImpactReceipts(receiptsView);
         setLiveImpactRhythm(rhythmView);
         setImpactStatus('ready');
       } catch (err) {
+        if (isStale()) return;
         setLiveImpactReceipts(null);
         setLiveImpactRhythm(null);
         setImpactStatus('error');

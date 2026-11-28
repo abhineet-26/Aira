@@ -816,3 +816,65 @@ def test_impact_api_fails_closed_in_production(tmp_path: Path) -> None:
                 },
             )
             assert create_resp.status_code == 201
+
+
+# ---------------------------------------------------------------------------
+# Phase 9 regression — non-finite distance_km values rejected at schema level
+# ---------------------------------------------------------------------------
+
+def test_distance_km_nan_and_inf_rejected_by_schema(impact_client: TestClient) -> None:
+    """NaN and Inf for distance_km must be rejected with 422 (schema validation error)."""
+    for bad_value in ("NaN", "Infinity", "-Infinity"):
+        resp = impact_client.post(
+            "/api/v1/impact/events",
+            content=f'{{"confirmed_completed": true, "event_type": "commute_mode_shift", '
+                    f'"occurred_at": "2026-11-28T09:00:00Z", "replacement_mode": "walk", '
+                    f'"distance_km": {bad_value}}}',
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == 422, (
+            f"Expected 422 for distance_km={bad_value}, got {resp.status_code}: {resp.text}"
+        )
+        body = resp.json()
+        assert body.get("code") == "validation_error", (
+            f"Expected validation_error code for {bad_value}, got: {body}"
+        )
+
+
+def test_period_all_pagination_limit_offset_and_total_matching_items(
+    impact_client: TestClient,
+) -> None:
+    """period='all' must paginate stably via limit/offset while preserving total_matching_items."""
+    for idx in range(4):
+        resp = impact_client.post(
+            "/api/v1/impact/events",
+            json={
+                "confirmed_completed": True,
+                "event_type": "indoor_source_control",
+                "occurred_at": f"2026-11-2{idx + 1}T09:00:00Z",
+                "indoor_action_kind": "ran_hepa_purifier",
+            },
+        )
+        assert resp.status_code == 201
+
+    page_1 = impact_client.get(
+        "/api/v1/impact/receipts",
+        params={"period": "all", "limit": 2, "offset": 0},
+    )
+    assert page_1.status_code == 200
+    body_1 = page_1.json()
+    assert body_1["total_matching_items"] == 4
+    assert body_1["window_start_local_date"] is None
+    assert len(body_1["items"]) == 2
+
+    page_2 = impact_client.get(
+        "/api/v1/impact/receipts",
+        params={"period": "all", "limit": 2, "offset": 2},
+    )
+    assert page_2.status_code == 200
+    body_2 = page_2.json()
+    assert body_2["total_matching_items"] == 4
+    assert len(body_2["items"]) == 2
+    assert {item["id"] for item in body_1["items"]}.isdisjoint(
+        {item["id"] for item in body_2["items"]}
+    )
