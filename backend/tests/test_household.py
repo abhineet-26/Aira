@@ -677,3 +677,45 @@ def test_household_api_fails_closed_in_production(tmp_path: Path) -> None:
         blocked_create = manual_client.post("/api/v1/household/profiles", json={})
         assert blocked_create.status_code == 503
         assert blocked_create.json()["code"] == "household_disabled_in_production"
+
+    # 4. Missing app.state.settings fails closed (never permits access when unconfigured)
+    missing_settings_app = FastAPI()
+    register_exception_handlers(missing_settings_app)
+    missing_settings_app.include_router(household_api.router, prefix="/api/v1")
+    with TestClient(missing_settings_app) as missing_client:
+        missing_list = missing_client.get("/api/v1/household/profiles")
+        assert missing_list.status_code == 503
+        assert missing_list.json()["code"] == "household_disabled_in_production"
+
+        missing_create = missing_client.post("/api/v1/household/profiles", json={})
+        assert missing_create.status_code == 503
+        assert missing_create.json()["code"] == "household_disabled_in_production"
+
+    # 5. Unrecognized / non-(development|test) env rejects access as well
+    from types import SimpleNamespace
+
+    unknown_env_app = FastAPI()
+    register_exception_handlers(unknown_env_app)
+    unknown_env_app.state.settings = SimpleNamespace(env="staging")
+    unknown_env_app.include_router(household_api.router, prefix="/api/v1")
+    with TestClient(unknown_env_app) as unknown_client:
+        unknown_list = unknown_client.get("/api/v1/household/profiles")
+        assert unknown_list.status_code == 503
+        assert unknown_list.json()["code"] == "household_disabled_in_production"
+
+    # 6. Explicit development and test settings permit access
+    for allowed_env in ("development", "test"):
+        allowed_settings = Settings(
+            env=allowed_env,
+            database_url=f"sqlite:///{tmp_path / f'allowed_{allowed_env}.db'}",
+            _env_file=None,
+        )
+        allowed_app = create_app(settings=allowed_settings)
+        with TestClient(allowed_app) as allowed_client:
+            list_resp = allowed_client.get("/api/v1/household/profiles")
+            assert list_resp.status_code == 200
+            create_resp = allowed_client.post(
+                "/api/v1/household/profiles",
+                json={"city_short": "Bengaluru"},
+            )
+            assert create_resp.status_code == 201

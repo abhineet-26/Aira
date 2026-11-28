@@ -15,15 +15,20 @@ from app.schemas.household import (
 from app.services.household import HouseholdService
 
 
+_ALLOWED_NON_PRODUCTION_ENVS = ("development", "test")
+
+
 def _require_non_production_household_access(request: Request) -> None:
-    """Fail closed if unauthenticated household endpoints are invoked in production."""
+    """Fail closed unless explicit development or test settings are active."""
     settings = getattr(request.app.state, "settings", None)
-    if settings is not None and settings.env == "production":
+    env = getattr(settings, "env", None)
+    if env not in _ALLOWED_NON_PRODUCTION_ENVS:
         raise AppError(
             code="household_disabled_in_production",
             message=(
-                "Unauthenticated household endpoints are disabled in production until user "
-                "authentication and per-household ownership authorization are implemented."
+                "Unauthenticated household endpoints require explicit development or test "
+                "configuration and are disabled in production or unconfigured runtimes until "
+                "user authentication and per-household ownership authorization are implemented."
             ),
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )

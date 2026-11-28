@@ -757,3 +757,62 @@ def test_impact_api_fails_closed_in_production(tmp_path: Path) -> None:
         blocked_create = manual_client.post("/api/v1/impact/events", json={})
         assert blocked_create.status_code == 503
         assert blocked_create.json()["code"] == "impact_disabled_in_production"
+
+    # Missing app.state.settings must also fail closed (never permit access when unconfigured)
+    missing_settings_app = FastAPI()
+    register_exception_handlers(missing_settings_app)
+    missing_settings_app.include_router(impact_api.router, prefix="/api/v1")
+    with TestClient(missing_settings_app) as missing_client:
+        missing_receipts = missing_client.get("/api/v1/impact/receipts")
+        assert missing_receipts.status_code == 503
+        assert missing_receipts.json()["code"] == "impact_disabled_in_production"
+
+        missing_rhythm = missing_client.get("/api/v1/impact/rhythm")
+        assert missing_rhythm.status_code == 503
+        assert missing_rhythm.json()["code"] == "impact_disabled_in_production"
+
+        missing_create = missing_client.post("/api/v1/impact/events", json={})
+        assert missing_create.status_code == 503
+        assert missing_create.json()["code"] == "impact_disabled_in_production"
+
+        missing_delete = missing_client.delete(
+            "/api/v1/impact/events/00000000-0000-0000-0000-000000000000"
+        )
+        assert missing_delete.status_code == 503
+        assert missing_delete.json()["code"] == "impact_disabled_in_production"
+
+    # Unrecognized env values must also fail closed
+    from types import SimpleNamespace
+
+    unknown_env_app = FastAPI()
+    register_exception_handlers(unknown_env_app)
+    unknown_env_app.state.settings = SimpleNamespace(env="staging")
+    unknown_env_app.include_router(impact_api.router, prefix="/api/v1")
+    with TestClient(unknown_env_app) as unknown_client:
+        unknown_resp = unknown_client.get("/api/v1/impact/receipts")
+        assert unknown_resp.status_code == 503
+        assert unknown_resp.json()["code"] == "impact_disabled_in_production"
+
+    # Explicit development and test settings permit access
+    for allowed_env in ("development", "test"):
+        allowed_settings = Settings(
+            env=allowed_env,
+            database_url=f"sqlite:///{tmp_path / f'allowed_{allowed_env}.db'}",
+            _env_file=None,
+        )
+        allowed_app = create_app(settings=allowed_settings)
+        with TestClient(allowed_app) as allowed_client:
+            list_resp = allowed_client.get("/api/v1/impact/receipts")
+            assert list_resp.status_code == 200
+            rhythm_resp = allowed_client.get("/api/v1/impact/rhythm")
+            assert rhythm_resp.status_code == 200
+            create_resp = allowed_client.post(
+                "/api/v1/impact/events",
+                json={
+                    "confirmed_completed": True,
+                    "event_type": "indoor_source_control",
+                    "occurred_at": "2026-11-28T09:00:00Z",
+                    "indoor_action_kind": "ran_hepa_purifier",
+                },
+            )
+            assert create_resp.status_code == 201
