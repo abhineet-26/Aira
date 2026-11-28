@@ -636,3 +636,44 @@ def test_to_decision_engine_household_adapter_fidelity_with_phase4(tmp_path: Pat
         assert all(item.category != "air_purifier" for item in decision.recommendations)
     finally:
         engine.dispose()
+
+
+def test_household_api_fails_closed_in_production(tmp_path: Path) -> None:
+    from pydantic import ValidationError
+
+    # 1. Attempting to enable unauthenticated household persistence in production fails startup validation
+    with pytest.raises(ValidationError, match="authenticated ownership"):
+        Settings(
+            env="production",
+            database_url=f"sqlite:///{tmp_path / 'unsafe_prod.db'}",
+            enable_unauthenticated_household_api=True,
+            _env_file=None,
+        )
+
+    # 2. Normal production app omits /api/v1/household/* routes cleanly (returns 404, never lists records)
+    prod_settings = Settings(
+        env="production",
+        database_url=f"sqlite:///{tmp_path / 'safe_prod.db'}",
+        _env_file=None,
+    )
+    prod_app = create_app(settings=prod_settings)
+    with TestClient(prod_app) as client:
+        assert client.get("/api/v1/household/profiles").status_code == 404
+        assert client.post("/api/v1/household/profiles", json={}).status_code == 404
+
+    # 3. Even if household.router is mounted manually on a production app, dependency fails closed (503)
+    from fastapi import FastAPI
+    from app.core.errors import register_exception_handlers
+
+    manual_prod_app = FastAPI()
+    register_exception_handlers(manual_prod_app)
+    manual_prod_app.state.settings = prod_settings
+    manual_prod_app.include_router(household_api.router, prefix="/api/v1")
+    with TestClient(manual_prod_app) as manual_client:
+        blocked_list = manual_client.get("/api/v1/household/profiles")
+        assert blocked_list.status_code == 503
+        assert blocked_list.json()["code"] == "household_disabled_in_production"
+
+        blocked_create = manual_client.post("/api/v1/household/profiles", json={})
+        assert blocked_create.status_code == 503
+        assert blocked_create.json()["code"] == "household_disabled_in_production"

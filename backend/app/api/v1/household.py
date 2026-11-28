@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.core.errors import AppError
 from app.db.session import get_db
 from app.schemas.household import (
     HouseholdCreateRequest,
@@ -13,7 +14,26 @@ from app.schemas.household import (
 )
 from app.services.household import HouseholdService
 
-router = APIRouter(prefix="/household", tags=["household"])
+
+def _require_non_production_household_access(request: Request) -> None:
+    """Fail closed if unauthenticated household endpoints are invoked in production."""
+    settings = getattr(request.app.state, "settings", None)
+    if settings is not None and settings.env == "production":
+        raise AppError(
+            code="household_disabled_in_production",
+            message=(
+                "Unauthenticated household endpoints are disabled in production until user "
+                "authentication and per-household ownership authorization are implemented."
+            ),
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
+router = APIRouter(
+    prefix="/household",
+    tags=["household"],
+    dependencies=[Depends(_require_non_production_household_access)],
+)
 _service = HouseholdService()
 
 

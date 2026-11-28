@@ -2,7 +2,7 @@ from functools import lru_cache
 import json
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     # Conservative indoor sensor window: household indoor spikes change sub-hourly
     indoor_observation_stale_minutes: int = Field(default=60, ge=1, le=1440)
     indoor_future_clock_skew_minutes: int = Field(default=5, ge=0, le=60)
+    # Must remain False in production until real user authentication & ownership ACLs exist
+    enable_unauthenticated_household_api: bool = False
 
     # Server-only secrets (never serialized in responses or logs)
     data_gov_in_api_key: SecretStr | None = Field(
@@ -93,6 +95,15 @@ class Settings(BaseSettings):
         if not cleaned:
             raise ValueError("AIRA_DATABASE_URL cannot be empty")
         return cleaned
+
+    @model_validator(mode="after")
+    def validate_production_safety(self) -> "Settings":
+        if self.env == "production" and self.enable_unauthenticated_household_api:
+            raise ValueError(
+                "Unauthenticated household persistence API cannot be enabled in production; "
+                "implement authenticated ownership enforcement first."
+            )
+        return self
 
 
 @lru_cache(maxsize=1)

@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 import httpx2
 
-from app.api.v1.router import api_v1_router
+from app.api.v1.router import build_api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
@@ -172,7 +172,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     register_exception_handlers(application)
-    application.include_router(api_v1_router)
+    application.include_router(build_api_v1_router(include_household=not is_prod))
     return application
 
 
