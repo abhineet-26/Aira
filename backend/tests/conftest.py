@@ -15,7 +15,7 @@ def test_settings(tmp_path: Path) -> Settings:
         env="test",
         log_level="WARNING",
         database_url=f"sqlite:///{db_file}",
-        cors_origins=["http://localhost:3000"],
+        cors_origins=["http://localhost:3000", "http://localhost:5173"],
         _env_file=None,
     )
 

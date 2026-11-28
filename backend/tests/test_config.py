@@ -14,7 +14,12 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings(_env_file=None)
     assert settings.env == "development"
     assert settings.log_level == "INFO"
-    assert settings.cors_origins == ["http://localhost:3000", "http://127.0.0.1:3000"]
+    assert settings.cors_origins == [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
     assert settings.database_url == "sqlite:///./data/aira.db"
     assert settings.gemini_api_key is None
 

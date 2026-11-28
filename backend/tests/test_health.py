@@ -49,15 +49,16 @@ def test_readiness_endpoint_degraded_when_db_unavailable(
 
 
 def test_cors_allows_configured_origin_and_blocks_unknown(client: TestClient) -> None:
-    allowed = client.options(
-        "/api/v1/health",
-        headers={
-            "Origin": "http://localhost:3000",
-            "Access-Control-Request-Method": "GET",
-        },
-    )
-    assert allowed.status_code == 200
-    assert allowed.headers.get("access-control-allow-origin") == "http://localhost:3000"
+    for origin in ("http://localhost:3000", "http://localhost:5173"):
+        allowed = client.options(
+            "/api/v1/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert allowed.status_code == 200
+        assert allowed.headers.get("access-control-allow-origin") == origin
 
     blocked = client.options(
         "/api/v1/health",
