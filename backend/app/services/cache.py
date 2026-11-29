@@ -27,7 +27,8 @@ class TTLCache(Generic[T]):
     def get(self, key: str) -> T | None:
         """Return cached value if present and unexpired; otherwise None."""
         if self._ttl_seconds <= 0:
-            self.misses += 1
+            with self._lock:
+                self.misses += 1
             return None
 
         now = self._clock()

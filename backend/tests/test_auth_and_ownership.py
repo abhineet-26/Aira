@@ -905,3 +905,320 @@ def test_custom_subdomain_cookie_topology_and_third_party_cookie_restriction(tmp
             ).status_code
             == 401
         )
+
+
+def test_refresh_error_clears_auth_cookies_on_response(tmp_path: Path) -> None:
+    """Expired, invalid, and reused refresh tokens emit cleared auth cookies on 401 responses."""
+    from http.cookies import SimpleCookie
+
+    def _parse_cookies(headers: list[str]) -> dict[str, dict[str, str]]:
+        parsed: dict[str, dict[str, str]] = {}
+        for hdr in headers:
+            jar = SimpleCookie()
+            jar.load(hdr)
+            for key, morsel in jar.items():
+                parsed[key] = {
+                    "value": morsel.value,
+                    "domain": morsel["domain"],
+                    "path": morsel["path"],
+                    "max_age": morsel["max-age"],
+                }
+        return parsed
+
+    settings = Settings(
+        env="test",
+        log_level="WARNING",
+        database_url=f"sqlite:///{tmp_path / 'cookie_clear.db'}",
+        auth_csrf_cookie_domain="aira.example",
+        cors_origins=["https://app.aira.example"],
+        _env_file=None,
+    )
+    app = create_app(settings=settings)
+
+    with TestClient(app, base_url="https://api.aira.example") as client:
+        reg = client.post(
+            "/api/v1/auth/register",
+            headers={"Origin": "https://app.aira.example"},
+            json={
+                "email": "cookie-clear@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+                "display_name": "Cookie User",
+            },
+        )
+        assert reg.status_code == 201
+        reg_cookies = _parse_cookies(reg.headers.get_list("set-cookie"))
+        refresh_1 = reg_cookies[settings.auth_cookie_name]["value"]
+        csrf_1 = reg_cookies[settings.auth_csrf_cookie_name]["value"]
+
+        # 1. Invalid / unknown refresh token emits cookie-clearing Set-Cookie headers
+        client.cookies.clear()
+        client.cookies.set(settings.auth_cookie_name, "nonexistent-refresh-token", path="/api/v1/auth")
+        client.cookies.set(
+            settings.auth_csrf_cookie_name, csrf_1, domain="aira.example", path="/"
+        )
+        bad_res = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "https://app.aira.example", "X-CSRF-Token": csrf_1},
+        )
+        assert bad_res.status_code == 401
+        assert bad_res.json()["code"] == "invalid_session"
+        cleared_bad = _parse_cookies(bad_res.headers.get_list("set-cookie"))
+        assert cleared_bad[settings.auth_cookie_name]["max_age"] == "0"
+        assert cleared_bad[settings.auth_cookie_name]["path"] == "/api/v1/auth"
+        assert cleared_bad[settings.auth_csrf_cookie_name]["max_age"] == "0"
+        assert cleared_bad[settings.auth_csrf_cookie_name]["domain"] == "aira.example"
+
+        # 2. Rotate validly once, then reuse old token -> 401 + cleared cookies
+        client.cookies.clear()
+        client.cookies.set(settings.auth_cookie_name, refresh_1, path="/api/v1/auth")
+        client.cookies.set(
+            settings.auth_csrf_cookie_name, csrf_1, domain="aira.example", path="/"
+        )
+        rot_res = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "https://app.aira.example", "X-CSRF-Token": csrf_1},
+        )
+        assert rot_res.status_code == 200
+        rot_cookies = _parse_cookies(rot_res.headers.get_list("set-cookie"))
+        refresh_2 = rot_cookies[settings.auth_cookie_name]["value"]
+        csrf_2 = rot_cookies[settings.auth_csrf_cookie_name]["value"]
+
+        client.cookies.clear()
+        client.cookies.set(settings.auth_cookie_name, refresh_1, path="/api/v1/auth")
+        client.cookies.set(
+            settings.auth_csrf_cookie_name, csrf_2, domain="aira.example", path="/"
+        )
+        reuse_res = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "https://app.aira.example", "X-CSRF-Token": csrf_2},
+        )
+        assert reuse_res.status_code == 401
+        assert reuse_res.json()["code"] == "session_revoked"
+        cleared_reuse = _parse_cookies(reuse_res.headers.get_list("set-cookie"))
+        assert cleared_reuse[settings.auth_cookie_name]["max_age"] == "0"
+        assert cleared_reuse[settings.auth_csrf_cookie_name]["max_age"] == "0"
+
+        # 3. Expired refresh token emits cleared cookies
+        client.cookies.clear()
+        login_res = client.post(
+            "/api/v1/auth/login",
+            headers={"Origin": "https://app.aira.example"},
+            json={
+                "email": "cookie-clear@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+            },
+        )
+        assert login_res.status_code == 200
+        login_cookies = _parse_cookies(login_res.headers.get_list("set-cookie"))
+        refresh_3 = login_cookies[settings.auth_cookie_name]["value"]
+        csrf_3 = login_cookies[settings.auth_csrf_cookie_name]["value"]
+
+        with app.state.session_factory() as db:
+            session_row = db.execute(
+                select(AuthSessionRecord).where(
+                    AuthSessionRecord.token_hash == hash_token(refresh_3)
+                )
+            ).scalar_one()
+            session_row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+            db.commit()
+
+        client.cookies.clear()
+        client.cookies.set(settings.auth_cookie_name, refresh_3, path="/api/v1/auth")
+        client.cookies.set(
+            settings.auth_csrf_cookie_name, csrf_3, domain="aira.example", path="/"
+        )
+        exp_res = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "https://app.aira.example", "X-CSRF-Token": csrf_3},
+        )
+        assert exp_res.status_code == 401
+        assert exp_res.json()["code"] == "session_expired"
+        cleared_exp = _parse_cookies(exp_res.headers.get_list("set-cookie"))
+        assert cleared_exp[settings.auth_cookie_name]["max_age"] == "0"
+        assert cleared_exp[settings.auth_csrf_cookie_name]["max_age"] == "0"
+        assert refresh_2 != refresh_3
+
+
+def test_auth_service_atomicity_and_post_commit_email_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Multi-step auth writes roll back atomically, skip emails on commit error, and keep security commits."""
+    from app.core.errors import AppError
+    from app.repositories.auth import AuthRepository
+    from app.services.auth import AuthService
+
+    app, settings = _make_auth_app(tmp_path)
+    with TestClient(app):
+        session_factory = app.state.session_factory
+        emailer = InMemoryEmailProvider()
+        svc = AuthService()
+
+        # 1. Registration failure mid-workflow rolls back user + token and sends zero emails
+        orig_create_session = AuthRepository.create_session
+        monkeypatch.setattr(
+            AuthRepository,
+            "create_session",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("session failure")),
+        )
+        with session_factory() as db:
+            with pytest.raises(RuntimeError, match="session failure"):
+                svc.register(
+                    db,
+                    email="atomic-fail@example.com",
+                    password="CorrectHorseBatteryStaple123!",
+                    display_name="Fail User",
+                    settings=settings,
+                    jwt_secret=resolve_jwt_secret(settings),
+                    email_provider=emailer,
+                )
+        monkeypatch.setattr(AuthRepository, "create_session", orig_create_session)
+        assert emailer.outbox == []
+        with session_factory() as db:
+            assert db.execute(select(UserRecord)).scalars().all() == []
+            assert db.execute(select(VerificationTokenRecord)).scalars().all() == []
+
+        # 2. Commit failure on register prevents verification email dispatch
+        orig_commit = AuthRepository.commit
+        monkeypatch.setattr(
+            AuthRepository,
+            "commit",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("commit failure")),
+        )
+        with session_factory() as db:
+            with pytest.raises(RuntimeError, match="commit failure"):
+                svc.register(
+                    db,
+                    email="commit-fail@example.com",
+                    password="CorrectHorseBatteryStaple123!",
+                    display_name="Commit Fail",
+                    settings=settings,
+                    jwt_secret=resolve_jwt_secret(settings),
+                    email_provider=emailer,
+                )
+        monkeypatch.setattr(AuthRepository, "commit", orig_commit)
+        assert emailer.outbox == []
+
+        # 3. Valid registration succeeds cleanly and dispatches email post-commit
+        with session_factory() as db:
+            _sess, raw_refresh_1, _ = svc.register(
+                db,
+                email="atomic-ok@example.com",
+                password="CorrectHorseBatteryStaple123!",
+                display_name="Atomic OK",
+                settings=settings,
+                jwt_secret=resolve_jwt_secret(settings),
+                email_provider=emailer,
+            )
+        assert len(emailer.outbox) == 1
+        verify_token = emailer.outbox[-1].token
+
+        # 4. verify_email rollback if token consumption fails after save_user(is_verified=True)
+        orig_consume = AuthRepository.consume_verification_token
+        monkeypatch.setattr(
+            AuthRepository,
+            "consume_verification_token",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("consume boom")),
+        )
+        with session_factory() as db:
+            with pytest.raises(RuntimeError, match="consume boom"):
+                svc.verify_email(db, raw_token=verify_token)
+        monkeypatch.setattr(AuthRepository, "consume_verification_token", orig_consume)
+        with session_factory() as db:
+            user = db.execute(select(UserRecord)).scalar_one()
+            tok = db.execute(
+                select(VerificationTokenRecord).where(
+                    VerificationTokenRecord.token_hash == hash_token(verify_token)
+                )
+            ).scalar_one()
+            assert user.is_verified is False
+            assert tok.consumed_at is None
+
+        # 5. Password reset rollback if revoke_all_user_sessions fails leaves old password + session intact
+        with session_factory() as db:
+            svc.request_password_reset(
+                db,
+                email="atomic-ok@example.com",
+                settings=settings,
+                email_provider=emailer,
+            )
+        reset_token = emailer.outbox[-1].token
+
+        orig_revoke_all = AuthRepository.revoke_all_user_sessions
+        monkeypatch.setattr(
+            AuthRepository,
+            "revoke_all_user_sessions",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("revoke boom")),
+        )
+        with session_factory() as db:
+            with pytest.raises(RuntimeError, match="revoke boom"):
+                svc.confirm_password_reset(
+                    db,
+                    raw_token=reset_token,
+                    new_password="BrandNewPasswordValue123!",
+                )
+        monkeypatch.setattr(AuthRepository, "revoke_all_user_sessions", orig_revoke_all)
+
+        with session_factory() as db:
+            # Original password still works and existing refresh token is still active
+            _login_sess, raw_refresh_2, _ = svc.login(
+                db,
+                email="atomic-ok@example.com",
+                password="CorrectHorseBatteryStaple123!",
+                settings=settings,
+                jwt_secret=resolve_jwt_secret(settings),
+            )
+            reset_tok = db.execute(
+                select(VerificationTokenRecord).where(
+                    VerificationTokenRecord.token_hash == hash_token(reset_token)
+                )
+            ).scalar_one()
+            assert reset_tok.consumed_at is None
+
+        # 6. Security event commits persist despite AppError 401/423 (wrong password + reuse revocation)
+        with session_factory() as db:
+            with pytest.raises(AppError) as exc_login:
+                svc.login(
+                    db,
+                    email="atomic-ok@example.com",
+                    password="WrongPassword123!",
+                    settings=settings,
+                    jwt_secret=resolve_jwt_secret(settings),
+                )
+            assert exc_login.value.status_code == 401
+        with session_factory() as db:
+            user = db.execute(select(UserRecord)).scalar_one()
+            assert user.failed_login_attempts == 1
+
+        # Rotate raw_refresh_1 -> replay raw_refresh_1 -> reuse family revocation commits despite 401
+        with session_factory() as db:
+            _rot, _raw_refresh_rot, _ = svc.refresh(
+                db,
+                raw_refresh_token=raw_refresh_1,
+                settings=settings,
+                jwt_secret=resolve_jwt_secret(settings),
+            )
+        with session_factory() as db:
+            with pytest.raises(AppError) as exc_reuse:
+                svc.refresh(
+                    db,
+                    raw_refresh_token=raw_refresh_1,
+                    settings=settings,
+                    jwt_secret=resolve_jwt_secret(settings),
+                )
+            assert exc_reuse.value.code == "session_revoked"
+        with session_factory() as db:
+            reused_sess = db.execute(
+                select(AuthSessionRecord).where(
+                    AuthSessionRecord.token_hash == hash_token(raw_refresh_2)
+                )
+            ).scalar_one()
+            assert reused_sess.revoked_at is None  # raw_refresh_2 belonged to login family, not register family
+            rot_row = db.execute(
+                select(AuthSessionRecord).where(
+                    AuthSessionRecord.token_hash == hash_token(raw_refresh_1)
+                )
+            ).scalar_one()
+            family_rows = db.execute(
+                select(AuthSessionRecord).where(AuthSessionRecord.family_id == rot_row.family_id)
+            ).scalars().all()
+            assert all(row.revoked_at is not None for row in family_rows)

@@ -9,6 +9,7 @@ from app.api.deps import (
     require_auth_configured,
 )
 from app.core.config import Settings
+from app.core.errors import AppError, build_app_error_response
 from app.core.security import hash_token, resolve_jwt_secret, validate_csrf_and_origin
 from app.db.models import UserRecord
 from app.db.session import get_db
@@ -207,6 +208,10 @@ def refresh_session(
             settings=settings,
             jwt_secret=jwt_secret,
         )
+    except AppError as exc:
+        err_response = build_app_error_response(request, exc)
+        _clear_auth_cookies(err_response, settings=settings)
+        return err_response
     except Exception:
         _clear_auth_cookies(response, settings=settings)
         raise

@@ -652,3 +652,334 @@ def test_http_error_mapping_handles_timeout_rate_limit_auth_and_malformed_json()
         asyncio.run(run_with(auth_handler, OpenAqV3Provider))
     with pytest.raises(ProviderMalformedResponseError):
         asyncio.run(run_with(bad_json_handler, CpcbDataGovProvider))
+
+
+def test_environmental_service_refreshes_cached_freshness_without_mutation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cached ground observations and forecasts recompute staleness cleanly as time passes."""
+    import app.services.environmental as env_module
+    from app.providers.base import ForecastProvider, GeocodingProvider, GroundObservationProvider
+    from app.schemas.environmental import (
+        ForecastBundle,
+        FreshnessMetadata,
+        HourlyForecastPointNormalized,
+        PollutantMeasurement,
+        StationObservationBundle,
+        WeatherSnapshot,
+    )
+    from app.services.environmental import EnvironmentalDataService
+
+    t0 = datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc)
+    obs_at = t0 - timedelta(minutes=10)
+    current_clock = t0
+
+    class _ClockDatetime:
+        @staticmethod
+        def now(_tz=None):
+            return current_clock
+
+    monkeypatch.setattr(env_module, "datetime", _ClockDatetime)
+
+    loc = GeoLocation(
+        query="Indiranagar, Bengaluru",
+        resolved_name="Bengaluru",
+        city="Bengaluru",
+        country_code="IN",
+        coordinates=Coordinates(latitude=12.9716, longitude=77.5946),
+        source="test-geo",
+    )
+
+    class _StubGeo(GeocodingProvider):
+        source_name = "test-geo"
+
+        async def geocode(self, query: str) -> GeoLocation | None:
+            return loc
+
+    class _StubGround(GroundObservationProvider):
+        source_name = "test-cpcb"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def fetch_observations(self, location: GeoLocation) -> StationObservationBundle:
+            self.calls += 1
+            return StationObservationBundle(
+                status="available",
+                classification="measured",
+                source="test-cpcb",
+                source_attribution="Test CPCB",
+                city="Bengaluru",
+                pollutants={
+                    "pm2_5": PollutantMeasurement(
+                        pollutant="pm2_5",
+                        raw_parameter="PM2.5",
+                        value=55.0,
+                        unit="µg/m³",
+                        observed_at=obs_at,
+                        age_minutes=10,
+                        is_stale=False,
+                        classification="measured",
+                    )
+                },
+                freshness=FreshnessMetadata(
+                    observed_at=obs_at,
+                    retrieved_at=t0,
+                    age_minutes=10,
+                    is_stale=False,
+                    stale_threshold_minutes=60,
+                ),
+            )
+
+    class _StubForecast(ForecastProvider):
+        source_name = "test-om"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def fetch_forecast(self, location: GeoLocation) -> ForecastBundle:
+            self.calls += 1
+            return ForecastBundle(
+                status="available",
+                classification="forecast",
+                source="test-om",
+                source_attribution="Test OM",
+                coordinates=location.coordinates,
+                current_pollutants={
+                    "pm2_5": PollutantMeasurement(
+                        pollutant="pm2_5",
+                        raw_parameter="PM2.5",
+                        value=42.0,
+                        unit="µg/m³",
+                        observed_at=obs_at,
+                        age_minutes=10,
+                        is_stale=False,
+                        classification="forecast",
+                    )
+                },
+                current_weather=WeatherSnapshot(temperature_c=24.0),
+                hourly=[
+                    HourlyForecastPointNormalized(
+                        timestamp=t0 + timedelta(hours=1),
+                        pollutants={
+                            "pm2_5": PollutantMeasurement(
+                                pollutant="pm2_5",
+                                raw_parameter="PM2.5",
+                                value=40.0,
+                                unit="µg/m³",
+                                observed_at=obs_at,
+                                age_minutes=10,
+                                is_stale=False,
+                                classification="forecast",
+                            )
+                        },
+                    )
+                ],
+                freshness=FreshnessMetadata(
+                    observed_at=obs_at,
+                    retrieved_at=t0,
+                    age_minutes=10,
+                    is_stale=False,
+                    stale_threshold_minutes=90,
+                ),
+            )
+
+    ground = _StubGround()
+    forecast = _StubForecast()
+    service = EnvironmentalDataService(
+        geocoder=_StubGeo(),
+        forecast_provider=forecast,
+        ground_providers=[ground],
+        observation_stale_minutes=60,
+        forecast_stale_minutes=90,
+        observation_cache_ttl_seconds=600,
+        forecast_cache_ttl_seconds=600,
+    )
+
+    snap_fresh = asyncio.run(service.get_snapshot(location_query="Indiranagar, Bengaluru"))
+    assert ground.calls == 1
+    assert forecast.calls == 1
+    assert snap_fresh.ground_observation.status == "available"
+    assert snap_fresh.ground_observation.freshness.is_stale is False
+    assert snap_fresh.forecast.status == "available"
+
+    # Advance past both stale thresholds while cache entries stay within TTL
+    current_clock = t0 + timedelta(minutes=120)
+    snap_stale = asyncio.run(service.get_snapshot(location_query="Indiranagar, Bengaluru"))
+    assert ground.calls == 1
+    assert forecast.calls == 1
+    assert snap_stale.ground_observation.status == "stale"
+    assert snap_stale.ground_observation.freshness.is_stale is True
+    assert snap_stale.ground_observation.stale_pollutants == ["pm2_5"]
+    assert snap_stale.ground_observation.freshness.age_minutes == 130
+    assert snap_stale.forecast.status == "stale"
+    assert snap_stale.forecast.freshness.is_stale is True
+    assert snap_stale.forecast.current_pollutants["pm2_5"].is_stale is True
+    assert snap_stale.forecast.hourly[0].pollutants["pm2_5"].is_stale is True
+    # Original snapshot returned on first call was never mutated
+    assert snap_fresh.ground_observation.status == "available"
+    assert snap_fresh.forecast.status == "available"
+
+
+def test_environmental_service_separates_ground_cache_by_locality() -> None:
+    """Nearby localities sharing city and rounded coords get distinct ground-cache keys."""
+    from app.providers.base import ForecastProvider, GeocodingProvider, GroundObservationProvider
+    from app.schemas.environmental import ForecastBundle, FreshnessMetadata, StationObservationBundle
+    from app.services.environmental import EnvironmentalDataService
+
+    now = datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc)
+
+    class _Geo(GeocodingProvider):
+        source_name = "geo"
+
+        async def geocode(self, query: str) -> GeoLocation | None:
+            return GeoLocation(
+                query=query,
+                resolved_name="Bengaluru",
+                city="Bengaluru",
+                country_code="IN",
+                coordinates=Coordinates(latitude=12.9711, longitude=77.5941),
+                source="geo",
+            )
+
+    class _Ground(GroundObservationProvider):
+        source_name = "cpcb"
+
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        async def fetch_observations(self, location: GeoLocation) -> StationObservationBundle:
+            self.queries.append(location.query)
+            return StationObservationBundle(
+                status="available",
+                classification="measured",
+                source="cpcb",
+                source_attribution="CPCB",
+                station_name=f"Station for {location.query}",
+                freshness=FreshnessMetadata(
+                    observed_at=now, retrieved_at=now, age_minutes=0, is_stale=False, stale_threshold_minutes=120
+                ),
+            )
+
+    class _Fc(ForecastProvider):
+        source_name = "om"
+
+        async def fetch_forecast(self, location: GeoLocation) -> ForecastBundle:
+            return ForecastBundle(
+                status="available",
+                classification="forecast",
+                source="om",
+                source_attribution="OM",
+                coordinates=location.coordinates,
+                freshness=FreshnessMetadata(
+                    observed_at=now, retrieved_at=now, age_minutes=0, is_stale=False, stale_threshold_minutes=180
+                ),
+            )
+
+    ground = _Ground()
+    svc = EnvironmentalDataService(
+        geocoder=_Geo(),
+        forecast_provider=_Fc(),
+        ground_providers=[ground],
+        observation_cache_ttl_seconds=300,
+    )
+
+    s1 = asyncio.run(svc.get_snapshot(location_query="Indiranagar, Bengaluru"))
+    s2 = asyncio.run(svc.get_snapshot(location_query="Koramangala, Bengaluru"))
+    assert ground.queries == ["Indiranagar, Bengaluru", "Koramangala, Bengaluru"]
+    assert s1.ground_observation.station_name == "Station for Indiranagar, Bengaluru"
+    assert s2.ground_observation.station_name == "Station for Koramangala, Bengaluru"
+
+
+def test_environmental_service_coalesces_concurrent_cache_misses() -> None:
+    """Concurrent cold-cache requests for the same key share one provider invocation."""
+    from app.providers.base import ForecastProvider, GeocodingProvider, GroundObservationProvider
+    from app.schemas.environmental import ForecastBundle, FreshnessMetadata, StationObservationBundle
+    from app.services.cache import TTLCache
+    from app.services.environmental import EnvironmentalDataService
+
+    now = datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc)
+
+    class _SlowGeo(GeocodingProvider):
+        source_name = "geo"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def geocode(self, query: str) -> GeoLocation | None:
+            self.calls += 1
+            await asyncio.sleep(0.04)
+            return GeoLocation(
+                query=query,
+                resolved_name="Delhi",
+                city="Delhi",
+                country_code="IN",
+                coordinates=Coordinates(latitude=28.61, longitude=77.21),
+                source="geo",
+            )
+
+    class _SlowGround(GroundObservationProvider):
+        source_name = "cpcb"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def fetch_observations(self, location: GeoLocation) -> StationObservationBundle:
+            self.calls += 1
+            await asyncio.sleep(0.04)
+            return StationObservationBundle(
+                status="available",
+                classification="measured",
+                source="cpcb",
+                source_attribution="CPCB",
+                station_name="RK Puram",
+                freshness=FreshnessMetadata(
+                    observed_at=now, retrieved_at=now, age_minutes=0, is_stale=False, stale_threshold_minutes=120
+                ),
+            )
+
+    class _SlowFc(ForecastProvider):
+        source_name = "om"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def fetch_forecast(self, location: GeoLocation) -> ForecastBundle:
+            self.calls += 1
+            await asyncio.sleep(0.04)
+            return ForecastBundle(
+                status="available",
+                classification="forecast",
+                source="om",
+                source_attribution="OM",
+                coordinates=location.coordinates,
+                freshness=FreshnessMetadata(
+                    observed_at=now, retrieved_at=now, age_minutes=0, is_stale=False, stale_threshold_minutes=180
+                ),
+            )
+
+    geo, ground, fc = _SlowGeo(), _SlowGround(), _SlowFc()
+    svc = EnvironmentalDataService(
+        geocoder=geo,
+        forecast_provider=fc,
+        ground_providers=[ground],
+        geocode_cache_ttl_seconds=300,
+        observation_cache_ttl_seconds=300,
+        forecast_cache_ttl_seconds=300,
+    )
+
+    async def run_all():
+        return await asyncio.gather(*(svc.get_snapshot(location_query="Delhi") for _ in range(5)))
+
+    snapshots = asyncio.run(run_all())
+    assert len(snapshots) == 5
+    assert geo.calls == 1
+    assert ground.calls == 1
+    assert fc.calls == 1
+
+    # Verify TTLCache(0) increments misses safely
+    disabled_cache: TTLCache[str] = TTLCache(ttl_seconds=0)
+    disabled_cache.set("k", "v")
+    assert disabled_cache.get("k") is None
+    assert disabled_cache.get("k") is None
+    assert disabled_cache.misses == 2

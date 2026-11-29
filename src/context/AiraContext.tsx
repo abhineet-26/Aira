@@ -237,7 +237,9 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
   dataModeRef.current = dataMode;
   const authUserIdRef = useRef<string | null>(authUserId);
   const prevAuthUserIdRef = useRef<string | null>(authUserId);
+  const authStatusRef = useRef(authStatus);
   authUserIdRef.current = authUserId;
+  authStatusRef.current = authStatus;
 
   // Monotonic request sequence counters prevent out-of-order async responses from overwriting newer state.
   const householdReqSeqRef = useRef<number>(0);
@@ -538,10 +540,17 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
       candidate: HouseholdProfile,
       { createIfMissing }: { createIfMissing: boolean }
     ): Promise<boolean> => {
-      if (authStatus !== 'authenticated') {
+      const expectedUserId = authUserIdRef.current;
+      if (authStatusRef.current !== 'authenticated' || !expectedUserId) {
         setHouseholdSyncError('Sign in to persist your household profile.');
         return false;
       }
+      const reqId = ++householdReqSeqRef.current;
+      const isStale = () =>
+        reqId !== householdReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
+
       const currentServer = backendHouseholdRef.current;
 
       if (currentServer) {
@@ -552,11 +561,13 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           setHouseholdSyncError(null);
           const updated = await defaultApiClient.patchHouseholdProfile(currentServer.id, patch);
+          if (isStale()) return false;
           setBackendHousehold(updated);
           setLiveHousehold(adaptHouseholdFromBackend(updated));
           setHouseholdSyncStatus('ready');
           return true;
         } catch (err) {
+          if (isStale()) return false;
           if (err instanceof AiraApiError && err.isHouseholdDisabledInProduction) {
             setHouseholdSyncStatus('disabled_in_production');
             setHouseholdSyncError(err.message);
@@ -586,12 +597,14 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const created = await defaultApiClient.createHouseholdProfile(
           buildHouseholdCreateRequest(candidate)
         );
+        if (isStale()) return false;
         writeStoredHouseholdId(created.id);
         setBackendHousehold(created);
         setLiveHousehold(adaptHouseholdFromBackend(created));
         setHouseholdSyncStatus('ready');
         return true;
       } catch (err) {
+        if (isStale()) return false;
         if (err instanceof AiraApiError && err.isHouseholdDisabledInProduction) {
           setHouseholdSyncStatus('disabled_in_production');
           setHouseholdSyncError(err.message);
@@ -647,7 +660,7 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return persistProfileToServer(target, { createIfMissing: true });
     },
-    [dataMode, authStatus, persistProfileToServer]
+    [dataMode, persistProfileToServer]
   );
 
   const addHouseholdMember = useCallback(
@@ -694,24 +707,41 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return true;
       }
 
+      const expectedUserId = authUserIdRef.current;
+      if (authStatusRef.current !== 'authenticated' || !expectedUserId) {
+        setHouseholdSyncError('Sign in to persist your household profile.');
+        return false;
+      }
+
       let server = backendHouseholdRef.current;
       if (!server) {
         const createdOk = await persistProfileToServer(liveHouseholdRef.current, {
           createIfMissing: true,
         });
-        if (!createdOk) return false;
+        if (!createdOk || dataModeRef.current !== 'live' || authUserIdRef.current !== expectedUserId) {
+          return false;
+        }
         server = backendHouseholdRef.current;
       }
       if (!server) return false;
 
+      const reqId = ++householdReqSeqRef.current;
+      const isStale = () =>
+        reqId !== householdReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
+
       try {
         await defaultApiClient.addHouseholdMember(server.id, payload);
+        if (isStale()) return false;
         const refreshed = await defaultApiClient.getHouseholdProfile(server.id);
+        if (isStale()) return false;
         setBackendHousehold(refreshed);
         setLiveHousehold(adaptHouseholdFromBackend(refreshed));
         setHouseholdSyncStatus('ready');
         return true;
       } catch (err) {
+        if (isStale()) return false;
         setHouseholdSyncError(
           err instanceof Error ? err.message : 'Failed to add household member.'
         );
@@ -734,15 +764,26 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
         return true;
       }
+      const expectedUserId = authUserIdRef.current;
       const server = backendHouseholdRef.current;
-      if (!server) return false;
+      if (!server || authStatusRef.current !== 'authenticated' || !expectedUserId) return false;
+
+      const reqId = ++householdReqSeqRef.current;
+      const isStale = () =>
+        reqId !== householdReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
+
       try {
         await defaultApiClient.deleteHouseholdMember(server.id, memberId);
+        if (isStale()) return false;
         const refreshed = await defaultApiClient.getHouseholdProfile(server.id);
+        if (isStale()) return false;
         setBackendHousehold(refreshed);
         setLiveHousehold(adaptHouseholdFromBackend(refreshed));
         return true;
       } catch (err) {
+        if (isStale()) return false;
         setHouseholdSyncError(
           err instanceof Error ? err.message : 'Failed to delete household member.'
         );
@@ -758,25 +799,44 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         showToast('Switch to Live mode to persist indoor observations to backend.');
         return false;
       }
+      const expectedUserId = authUserIdRef.current;
+      if (authStatusRef.current !== 'authenticated' || !expectedUserId) {
+        const msg = 'Sign in to log indoor room observations.';
+        setHouseholdSyncError(msg);
+        showToast(msg);
+        return false;
+      }
+
       let server = backendHouseholdRef.current;
       if (!server) {
         const createdOk = await persistProfileToServer(liveHouseholdRef.current, {
           createIfMissing: true,
         });
-        if (!createdOk) return false;
+        if (!createdOk || dataModeRef.current !== 'live' || authUserIdRef.current !== expectedUserId) {
+          return false;
+        }
         server = backendHouseholdRef.current;
       }
       if (!server) return false;
 
+      const reqId = ++householdReqSeqRef.current;
+      const isStale = () =>
+        reqId !== householdReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
+
       try {
         await defaultApiClient.addIndoorObservation(server.id, payload);
+        if (isStale()) return false;
         const refreshed = await defaultApiClient.getHouseholdProfile(server.id);
+        if (isStale()) return false;
         setBackendHousehold(refreshed);
         setLiveHousehold(adaptHouseholdFromBackend(refreshed));
         setHouseholdSyncStatus('ready');
         showToast(`Logged room reading for ${payload.zone_name}`);
         return true;
       } catch (err) {
+        if (isStale()) return false;
         const msg =
           err instanceof Error ? err.message : 'Failed to save indoor room observation.';
         setHouseholdSyncError(msg);
@@ -790,16 +850,27 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const removeIndoorObservation = useCallback(
     async (observationId: string): Promise<boolean> => {
       if (dataMode !== 'live') return false;
+      const expectedUserId = authUserIdRef.current;
       const server = backendHouseholdRef.current;
-      if (!server) return false;
+      if (!server || authStatusRef.current !== 'authenticated' || !expectedUserId) return false;
+
+      const reqId = ++householdReqSeqRef.current;
+      const isStale = () =>
+        reqId !== householdReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
+
       try {
         await defaultApiClient.deleteIndoorObservation(server.id, observationId);
+        if (isStale()) return false;
         const refreshed = await defaultApiClient.getHouseholdProfile(server.id);
+        if (isStale()) return false;
         setBackendHousehold(refreshed);
         setLiveHousehold(adaptHouseholdFromBackend(refreshed));
         showToast('Removed indoor observation');
         return true;
       } catch (err) {
+        if (isStale()) return false;
         const msg =
           err instanceof Error ? err.message : 'Failed to remove indoor observation.';
         setHouseholdSyncError(msg);
@@ -889,19 +960,31 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
         showToast('Switch to Live API mode to record confirmed impact events.');
         return false;
       }
-      if (authStatus !== 'authenticated') {
+      const expectedUserId = authUserIdRef.current;
+      if (authStatusRef.current !== 'authenticated' || !expectedUserId) {
         showToast('Sign in under Profile & Settings to record confirmed impact events.');
         return false;
       }
+      const reqId = ++impactReqSeqRef.current;
+      const isStale = () =>
+        reqId !== impactReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
+
       try {
         await impactService.createLiveImpactEvent({
           ...draft,
           householdId: draft.householdId ?? backendHouseholdRef.current?.id ?? null,
         });
+        if (isStale()) return false;
         await refreshImpact();
+        if (dataModeRef.current !== 'live' || authUserIdRef.current !== expectedUserId) {
+          return false;
+        }
         showToast('Confirmed action recorded to Impact Ledger');
         return true;
       } catch (err) {
+        if (isStale()) return false;
         const msg =
           err instanceof Error ? err.message : 'Unable to record confirmed action.';
         if (err instanceof AiraApiError) {
@@ -920,12 +1003,25 @@ export const AiraProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteImpactEvent = useCallback(
     async (eventId: string): Promise<boolean> => {
       if (dataMode !== 'live') return false;
+      const expectedUserId = authUserIdRef.current;
+      if (authStatusRef.current !== 'authenticated' || !expectedUserId) return false;
+      const reqId = ++impactReqSeqRef.current;
+      const isStale = () =>
+        reqId !== impactReqSeqRef.current ||
+        dataModeRef.current !== 'live' ||
+        authUserIdRef.current !== expectedUserId;
+
       try {
         await impactService.deleteLiveImpactEvent(eventId);
+        if (isStale()) return false;
         await refreshImpact();
+        if (dataModeRef.current !== 'live' || authUserIdRef.current !== expectedUserId) {
+          return false;
+        }
         showToast('Impact receipt deleted');
         return true;
       } catch (err) {
+        if (isStale()) return false;
         const msg = err instanceof Error ? err.message : 'Unable to delete impact receipt.';
         showToast(msg);
         return false;

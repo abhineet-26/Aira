@@ -194,7 +194,11 @@ export class AiraApiError extends Error {
   }
 
   get isNetworkError(): boolean {
-    return this.status === 0;
+    return this.status === 0 && !this.isAborted;
+  }
+
+  get isAborted(): boolean {
+    return this.code === 'aborted';
   }
 
   get isUnauthorized(): boolean {
@@ -270,10 +274,32 @@ export function createApiClient(options: ApiClientOptions = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   // Access tokens remain strictly in-memory (never persisted to localStorage).
   let accessToken: string | null = options.initialAccessToken ?? null;
-  let refreshInFlight: Promise<BackendAuthSessionResponse | null> | null = null;
+  let refreshInFlight: Promise<BackendAuthSessionResponse> | null = null;
+  const sessionListeners = new Set<(session: BackendAuthSessionResponse | null) => void>();
 
   function setInMemoryAccessToken(token: string | null): void {
     accessToken = token && token.trim() ? token.trim() : null;
+  }
+
+  function notifySessionChange(session: BackendAuthSessionResponse | null): void {
+    options.onSessionChange?.(session);
+    for (const listener of sessionListeners) {
+      listener(session);
+    }
+  }
+
+  function buildCsrfHeaders(extra?: HeadersInit): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (extra) {
+      new Headers(extra).forEach((value, key) => {
+        out[key] = value;
+      });
+    }
+    const csrf = readCsrfCookie();
+    if (csrf) {
+      out['X-CSRF-Token'] = csrf;
+    }
+    return out;
   }
 
   async function executeFetch<T>(
@@ -283,8 +309,23 @@ export function createApiClient(options: ApiClientOptions = {}) {
     allowRefreshRetry = true
   ): Promise<T> {
     const url = `${baseUrl}${path}`;
+    const callerSignal = init.signal;
+    if (callerSignal?.aborted) {
+      throw new AiraApiError({
+        status: 0,
+        code: 'aborted',
+        message: 'Request was cancelled.',
+      });
+    }
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const onCallerAbort = () => controller.abort();
+    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
 
     try {
       const headers = new Headers(init.headers);
@@ -302,7 +343,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
         ...init,
         credentials: init.credentials ?? 'include',
         headers,
-        signal: init.signal ?? controller.signal,
+        signal: controller.signal,
       });
 
       const requestId = response.headers.get('X-Request-ID');
@@ -321,9 +362,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (!response.ok) {
         let errorPayload: Partial<BackendErrorResponse> & { detail?: string } = {};
         try {
-          errorPayload = (await response.json()) as Partial<BackendErrorResponse> & {
-            detail?: string;
-          };
+          const parsed: unknown = await response.json();
+          if (typeof parsed === 'object' && parsed !== null) {
+            errorPayload = parsed as Partial<BackendErrorResponse> & { detail?: string };
+          }
         } catch {
           // Non-JSON error response
         }
@@ -353,7 +395,19 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (error instanceof AiraApiError) {
         throw error;
       }
-      if (error instanceof DOMException && error.name === 'AbortError') {
+      const isAbort =
+        (typeof DOMException !== 'undefined' &&
+          error instanceof DOMException &&
+          error.name === 'AbortError') ||
+        (error instanceof Error && error.name === 'AbortError');
+      if (isAbort) {
+        if (callerSignal?.aborted && !timedOut) {
+          throw new AiraApiError({
+            status: 0,
+            code: 'aborted',
+            message: 'Request was cancelled.',
+          });
+        }
         throw new AiraApiError({
           status: 0,
           code: 'timeout',
@@ -371,6 +425,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     } finally {
       clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
     }
   }
 
@@ -382,35 +437,42 @@ export function createApiClient(options: ApiClientOptions = {}) {
     return executeFetch<T>(path, init, expectNoContent, true);
   }
 
-  async function refreshSessionInternal(): Promise<BackendAuthSessionResponse | null> {
+  function performSingleFlightRefresh(): Promise<BackendAuthSessionResponse> {
     if (refreshInFlight) {
       return refreshInFlight;
     }
-    refreshInFlight = (async () => {
+    let promise: Promise<BackendAuthSessionResponse> | null = null;
+    promise = (async (): Promise<BackendAuthSessionResponse> => {
       try {
-        const csrf = readCsrfCookie();
-        const headers: Record<string, string> = {};
-        if (csrf) {
-          headers['X-CSRF-Token'] = csrf;
-        }
         const session = await executeFetch<BackendAuthSessionResponse>(
           '/api/v1/auth/refresh',
-          { method: 'POST', headers },
+          { method: 'POST', headers: buildCsrfHeaders() },
           false,
           false
         );
         setInMemoryAccessToken(session.access_token);
-        options.onSessionChange?.(session);
+        notifySessionChange(session);
         return session;
-      } catch {
+      } catch (err) {
         setInMemoryAccessToken(null);
-        options.onSessionChange?.(null);
-        return null;
+        notifySessionChange(null);
+        throw err;
       } finally {
-        refreshInFlight = null;
+        if (refreshInFlight === promise) {
+          refreshInFlight = null;
+        }
       }
     })();
-    return refreshInFlight;
+    refreshInFlight = promise;
+    return promise;
+  }
+
+  async function refreshSessionInternal(): Promise<BackendAuthSessionResponse | null> {
+    try {
+      return await performSingleFlightRefresh();
+    } catch {
+      return null;
+    }
   }
 
   return {
@@ -418,13 +480,22 @@ export function createApiClient(options: ApiClientOptions = {}) {
     getAccessToken: () => accessToken,
     setAccessToken: setInMemoryAccessToken,
 
+    onSessionChange(
+      listener: (session: BackendAuthSessionResponse | null) => void
+    ): () => void {
+      sessionListeners.add(listener);
+      return () => {
+        sessionListeners.delete(listener);
+      };
+    },
+
     async register(payload: BackendRegisterRequest): Promise<BackendAuthSessionResponse> {
       const session = await requestJson<BackendAuthSessionResponse>('/api/v1/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
       setInMemoryAccessToken(session.access_token);
-      options.onSessionChange?.(session);
+      notifySessionChange(session);
       return session;
     },
 
@@ -434,57 +505,46 @@ export function createApiClient(options: ApiClientOptions = {}) {
         body: JSON.stringify(payload),
       });
       setInMemoryAccessToken(session.access_token);
-      options.onSessionChange?.(session);
+      notifySessionChange(session);
       return session;
     },
 
     async refreshSession(): Promise<BackendAuthSessionResponse> {
-      const csrf = readCsrfCookie();
-      const headers: Record<string, string> = {};
-      if (csrf) {
-        headers['X-CSRF-Token'] = csrf;
-      }
-      const session = await executeFetch<BackendAuthSessionResponse>(
-        '/api/v1/auth/refresh',
-        { method: 'POST', headers },
-        false,
-        false
-      );
-      setInMemoryAccessToken(session.access_token);
-      options.onSessionChange?.(session);
-      return session;
+      return performSingleFlightRefresh();
     },
 
     async logout(): Promise<void> {
       try {
-        const csrf = readCsrfCookie();
-        const headers: Record<string, string> = {};
-        if (csrf) {
-          headers['X-CSRF-Token'] = csrf;
-        }
         await executeFetch<void>(
           '/api/v1/auth/logout',
-          { method: 'POST', headers },
+          { method: 'POST', headers: buildCsrfHeaders() },
           true,
           false
         );
       } finally {
         setInMemoryAccessToken(null);
-        options.onSessionChange?.(null);
+        notifySessionChange(null);
       }
     },
 
     async logoutAll(): Promise<void> {
       try {
-        await executeFetch<void>('/api/v1/auth/logout-all', { method: 'POST' }, true, false);
+        await executeFetch<void>(
+          '/api/v1/auth/logout-all',
+          { method: 'POST', headers: buildCsrfHeaders() },
+          true,
+          false
+        );
       } finally {
         setInMemoryAccessToken(null);
-        options.onSessionChange?.(null);
+        notifySessionChange(null);
       }
     },
 
-    getMe(): Promise<BackendUserResponse> {
-      return requestJson<BackendUserResponse>('/api/v1/auth/me');
+    getMe(options?: { signal?: AbortSignal }): Promise<BackendUserResponse> {
+      return requestJson<BackendUserResponse>('/api/v1/auth/me', {
+        signal: options?.signal,
+      });
     },
 
     verifyEmail(payload: BackendVerifyEmailRequest): Promise<BackendUserResponse> {

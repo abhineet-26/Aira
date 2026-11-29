@@ -383,3 +383,12 @@ def enforce_assistant_user_quota(request: Request, user: UserRecord) -> None:
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             details={"retry_after_seconds": daily_decision.retry_after_seconds},
         )
+
+
+def enforce_assistant_quota_dependency(
+    request: Request,
+    current_user: UserRecord = Depends(get_current_user),
+) -> UserRecord:
+    """Synchronous FastAPI dependency enforcing Ask Aira quotas in the threadpool."""
+    enforce_assistant_user_quota(request, current_user)
+    return current_user

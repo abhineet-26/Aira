@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  AiraApiError,
   clearUserScopedBrowserCaches,
   createApiClient,
   HOUSEHOLD_ID_STORAGE_KEY,
@@ -314,7 +315,8 @@ test('custom subdomain auth lifecycle works across register, login, reload refre
     assert.equal(client.getAccessToken(), null);
     assert.equal(seenCsrf.at(-1), 'csrf-rot-2');
 
-    // Re-login & logout-all sends Bearer token cleanly
+    // Re-login & logout-all sends Bearer token and CSRF token cleanly
+    sharedCsrfCookie = 'aira_csrf_token=csrf-relogin-1';
     await client.login({
       email: 'sub@aira.example',
       password: 'CorrectHorseBatteryStaple123!',
@@ -322,6 +324,7 @@ test('custom subdomain auth lifecycle works across register, login, reload refre
     await client.logoutAll();
     assert.equal(client.getAccessToken(), null);
     assert.equal(seenAuth.at(-1), 'Bearer jwt-login-1');
+    assert.equal(seenCsrf.at(-1), 'csrf-login-1');
     assert.ok(seenUrls.every((u) => u.startsWith('https://api.aira.example/api/v1/auth/')));
   } finally {
     if (prevDoc === undefined) {
@@ -330,4 +333,127 @@ test('custom subdomain auth lifecycle works across register, login, reload refre
       (globalThis as { document?: unknown }).document = prevDoc;
     }
   }
+});
+
+test('single-flight refresh coalesces concurrent 401 retries and explicit refreshSession, and notifies listeners on session loss', async () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  let sharedCsrfCookie = 'aira_csrf_token=csrf-singleflight-1';
+  (globalThis as { document: unknown }).document = {
+    get cookie() {
+      return sharedCsrfCookie;
+    },
+  };
+
+  let refreshCalls = 0;
+  let shouldFailRefresh = false;
+
+  try {
+    const client = createApiClient({
+      baseUrl: 'https://api.aira.example',
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
+
+        if (url.endsWith('/api/v1/auth/refresh')) {
+          refreshCalls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          if (shouldFailRefresh) {
+            return jsonResponse(
+              { code: 'refresh_token_expired', message: 'Refresh token expired' },
+              401
+            );
+          }
+          sharedCsrfCookie = `aira_csrf_token=csrf-singleflight-rot-${refreshCalls}`;
+          return jsonResponse({
+            access_token: `jwt-singleflight-${refreshCalls}`,
+            token_type: 'bearer',
+            expires_in_seconds: 900,
+            user: {
+              id: 'u-sf-1',
+              email: 'sf@aira.example',
+              display_name: 'SF User',
+              is_verified: true,
+              created_at: '2026-11-29T00:00:00Z',
+            },
+          });
+        }
+
+        if (url.includes('/api/v1/household/profiles')) {
+          const auth = headers.get('Authorization');
+          if (auth === 'Bearer jwt-singleflight-1') {
+            return jsonResponse([]);
+          }
+          return jsonResponse({ code: 'invalid_token', message: 'Expired' }, 401);
+        }
+
+        return jsonResponse({ code: 'not_found', message: 'unexpected' }, 404);
+      }) as typeof fetch,
+    });
+
+    const events: Array<string | null> = [];
+    const unsubscribe = client.onSessionChange((session) => {
+      events.push(session ? session.access_token : null);
+    });
+
+    client.setAccessToken('expired-jwt');
+    const [profiles1, profiles2, explicitRefresh] = await Promise.all([
+      client.listHouseholdProfiles(),
+      client.listHouseholdProfiles(),
+      client.refreshSession(),
+    ]);
+
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(profiles1, []);
+    assert.deepEqual(profiles2, []);
+    assert.equal(explicitRefresh.access_token, 'jwt-singleflight-1');
+    assert.deepEqual(events, ['jwt-singleflight-1']);
+
+    shouldFailRefresh = true;
+    client.setAccessToken('expired-jwt');
+    await assert.rejects(
+      () => client.listHouseholdProfiles(),
+      (err: unknown) => err instanceof AiraApiError && err.status === 401
+    );
+    assert.equal(client.getAccessToken(), null);
+    assert.deepEqual(events, ['jwt-singleflight-1', null]);
+
+    unsubscribe();
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+});
+
+test('caller AbortSignal throws code "aborted" cleanly distinct from timeouts', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.aira.example',
+    timeoutMs: 5000,
+    fetchImpl: ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        signal?.addEventListener('abort', () => {
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        });
+      })) as typeof fetch,
+  });
+
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 10);
+
+  await assert.rejects(
+    () => client.getMe({ signal: controller.signal }),
+    (err: unknown) =>
+      err instanceof AiraApiError &&
+      err.code === 'aborted' &&
+      err.isAborted === true &&
+      err.isNetworkError === false &&
+      err.status === 0
+  );
 });

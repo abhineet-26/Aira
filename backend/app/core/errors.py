@@ -50,19 +50,24 @@ def _error_response(
     return JSONResponse(status_code=status_code, content=body.model_dump(), headers=headers)
 
 
+def build_app_error_response(request: Request, exc: AppError) -> JSONResponse:
+    """Log an AppError and serialize it into the uniform ErrorResponse JSON envelope."""
+    req_id = _get_request_id(request)
+    logger.warning(
+        "Application error code=%s status=%s",
+        exc.code,
+        exc.status_code,
+        extra={"request_id": req_id, "path": request.url.path, "status_code": exc.status_code},
+    )
+    return _error_response(exc.status_code, exc.code, exc.message, req_id, exc.details)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register centralized handlers so all errors share one deterministic schema."""
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-        req_id = _get_request_id(request)
-        logger.warning(
-            "Application error code=%s status=%s",
-            exc.code,
-            exc.status_code,
-            extra={"request_id": req_id, "path": request.url.path, "status_code": exc.status_code},
-        )
-        return _error_response(exc.status_code, exc.code, exc.message, req_id, exc.details)
+        return build_app_error_response(request, exc)
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:

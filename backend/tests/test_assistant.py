@@ -1020,3 +1020,107 @@ def test_assistant_missing_settings_fails_closed(tmp_path) -> None:
             f"Expected 503 for missing settings, got {resp.status_code}: {resp.text}"
         )
         assert resp.json()["code"] == "assistant_disabled_in_production"
+
+
+def test_ask_aira_offloads_quota_and_household_lookup_without_blocking_event_loop(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sync quota and household ownership lookups execute off the event loop cleanly."""
+    import time
+    import app.api.deps as deps_module
+    import app.api.v1.assistant as assistant_api
+    from app.api.v1.health import router as health_router
+    from app.api.v1.household import router as household_router
+
+    snapshot, _, _ = _build_context()
+    env_service = _StubEnvService(snapshot=snapshot)
+    db_file = tmp_path / "assistant_offload.db"
+    settings = Settings(
+        env="test",
+        log_level="WARNING",
+        database_url=f"sqlite:///{db_file}",
+        _env_file=None,
+    )
+    app = _build_test_app(
+        env_service=env_service,
+        settings=settings,
+        assistant_service=AssistantService(
+            model_provider=_StubModelProvider(
+                explanation=GeminiStructuredExplanation(
+                    answer="Station PM2.5 is 170 µg/m³; keep windows closed during peak traffic.",
+                    highlighted_recommendation_ids=[],
+                )
+            )
+        ),
+    )
+    app.include_router(health_router, prefix="/api/v1")
+    app.include_router(household_router, prefix="/api/v1")
+
+    orig_quota = deps_module.enforce_assistant_user_quota
+    orig_get_household = assistant_api._HOUSEHOLD_SERVICE.get_household
+    saw_quota = False
+    saw_household = False
+
+    def slow_quota(request, current_user):
+        nonlocal saw_quota
+        saw_quota = True
+        time.sleep(0.15)
+        return orig_quota(request, current_user)
+
+    def slow_get_household(*args, **kwargs):
+        nonlocal saw_household
+        saw_household = True
+        time.sleep(0.15)
+        return orig_get_household(*args, **kwargs)
+
+    monkeypatch.setattr(deps_module, "enforce_assistant_user_quota", slow_quota)
+    monkeypatch.setattr(assistant_api._HOUSEHOLD_SERVICE, "get_household", slow_get_household)
+
+    async def run_concurrent() -> tuple[httpx2.Response, httpx2.Response, float]:
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://testserver") as async_client:
+            reg = await async_client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": "offload-user@example.com",
+                    "password": "CorrectHorseBatteryStaple123!",
+                    "display_name": "Ask User",
+                },
+            )
+            assert reg.status_code == 201, reg.text
+            headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+            hh_res = await async_client.post(
+                "/api/v1/household/profiles",
+                headers=headers,
+                json={"location_query": "Delhi", "household_label": "Offload Home"},
+            )
+            assert hh_res.status_code == 201, hh_res.text
+            household_id = hh_res.json()["id"]
+
+            ask_task = asyncio.create_task(
+                async_client.post(
+                    "/api/v1/assistant/ask",
+                    headers=headers,
+                    json={
+                        "query": "Should we keep windows shut?",
+                        "location": "Delhi",
+                        "household_id": household_id,
+                    },
+                )
+            )
+            await asyncio.sleep(0.03)
+            health_started = time.monotonic()
+            health_resp = await async_client.get("/api/v1/health")
+            health_elapsed = time.monotonic() - health_started
+            ask_resp = await ask_task
+            return ask_resp, health_resp, health_elapsed
+
+    ask_resp, health_resp, health_elapsed = asyncio.run(run_concurrent())
+    assert ask_resp.status_code == 200
+    assert ask_resp.json()["mode"] == "gemini_grounded"
+    assert saw_quota is True
+    assert saw_household is True
+    assert health_resp.status_code == 200
+    assert health_elapsed < 0.12, (
+        f"Event loop was blocked by sync quota/DB lookup (health took {health_elapsed:.3f}s)"
+    )

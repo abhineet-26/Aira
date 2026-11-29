@@ -1,10 +1,12 @@
 from datetime import datetime, timezone
 import hmac
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from app.api.deps import enforce_assistant_user_quota, get_current_user
+from app.api.deps import enforce_assistant_quota_dependency, get_current_user
 from app.core.errors import AppError
 from app.db.models import UserRecord
 from app.db.session import get_db
@@ -85,6 +87,23 @@ def _resolve_assistant_service(request: Request) -> AssistantService:
     return AssistantService(model_provider=None, model_name=model_name)
 
 
+def _resolve_owned_household_context(
+    db: Session,
+    *,
+    household_id: str,
+    owner_user_id: str,
+    explicit_context: Any,
+) -> Any:
+    owned_profile = _HOUSEHOLD_SERVICE.get_household(
+        db,
+        household_id,
+        owner_user_id=owner_user_id,
+    )
+    if explicit_context is None:
+        return to_decision_engine_household(owned_profile)
+    return explicit_context
+
+
 @router.post(
     "/ask",
     response_model=AskAiraResponse,
@@ -94,12 +113,10 @@ async def post_ask_aira(
     request: Request,
     payload: AskAiraRequest,
     _: None = Depends(_require_production_assistant_access),
-    current_user: UserRecord = Depends(get_current_user),
+    current_user: UserRecord = Depends(enforce_assistant_quota_dependency),
     db: Session = Depends(get_db),
 ) -> AskAiraResponse:
     """Answer user air-quality questions grounded strictly in Phase 3 NAQI and Phase 4 rules."""
-    enforce_assistant_user_quota(request, current_user)
-
     environmental_service: EnvironmentalDataService | None = getattr(
         request.app.state, "environmental_service", None
     )
@@ -112,13 +129,13 @@ async def post_ask_aira(
 
     resolved_household_context = payload.household_context
     if payload.household_id:
-        owned_profile = _HOUSEHOLD_SERVICE.get_household(
+        resolved_household_context = await run_in_threadpool(
+            _resolve_owned_household_context,
             db,
-            payload.household_id,
+            household_id=payload.household_id,
             owner_user_id=current_user.id,
+            explicit_context=resolved_household_context,
         )
-        if resolved_household_context is None:
-            resolved_household_context = to_decision_engine_household(owned_profile)
 
     settings = getattr(request.app.state, "settings", None)
     indoor_stale_minutes = (

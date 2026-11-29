@@ -40,6 +40,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authError, setAuthError] = useState<string | null>(null);
   const authOpSeqRef = useRef<number>(0);
   const lastUserIdRef = useRef<string | null>(null);
+  const initialRestoreInFlightRef = useRef<boolean>(false);
 
   const applyAuthenticatedSession = useCallback((session: BackendAuthSessionResponse | null) => {
     if (!session) {
@@ -65,8 +66,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthError(null);
   }, []);
 
+  useEffect(() => {
+    return defaultApiClient.onSessionChange((session) => {
+      // Let restoreSession handle initial unauthenticated vs 404/503 unavailable status transitions.
+      if (!session && initialRestoreInFlightRef.current) {
+        return;
+      }
+      applyAuthenticatedSession(session);
+    });
+  }, [applyAuthenticatedSession]);
+
   const restoreSession = useCallback(async () => {
     const reqId = ++authOpSeqRef.current;
+    const isInitialBoot = lastUserIdRef.current === null;
+    if (isInitialBoot) {
+      initialRestoreInFlightRef.current = true;
+    }
     setAuthStatus((prev) => (prev === 'authenticated' ? prev : 'loading'));
     try {
       const session = await defaultApiClient.refreshSession();
@@ -82,6 +97,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setUser(null);
       setAuthStatus('unauthenticated');
+    } finally {
+      if (isInitialBoot) {
+        initialRestoreInFlightRef.current = false;
+      }
     }
   }, [applyAuthenticatedSession]);
 

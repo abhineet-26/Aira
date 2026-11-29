@@ -19,8 +19,25 @@ def _commit_or_rollback(session: Session) -> None:
         raise
 
 
+def _finalize_write(
+    session: Session,
+    record: object | None = None,
+    *,
+    commit: bool = True,
+) -> None:
+    if commit:
+        _commit_or_rollback(session)
+        if record is not None:
+            session.refresh(record)
+    else:
+        session.flush()
+
+
 class AuthRepository:
     """SQLAlchemy persistence repository for users, rotating refresh sessions, and one-time tokens."""
+
+    def commit(self, session: Session) -> None:
+        _commit_or_rollback(session)
 
     def get_user_by_id(self, session: Session, user_id: str) -> UserRecord | None:
         return session.get(UserRecord, user_id)
@@ -36,6 +53,7 @@ class AuthRepository:
         email: str,
         password_hash: str,
         display_name: str,
+        commit: bool = True,
     ) -> UserRecord:
         user = UserRecord(
             email=email,
@@ -47,15 +65,19 @@ class AuthRepository:
             failed_login_attempts=0,
         )
         session.add(user)
-        _commit_or_rollback(session)
-        session.refresh(user)
+        _finalize_write(session, user, commit=commit)
         return user
 
-    def save_user(self, session: Session, user: UserRecord) -> UserRecord:
+    def save_user(
+        self,
+        session: Session,
+        user: UserRecord,
+        *,
+        commit: bool = True,
+    ) -> UserRecord:
         user.updated_at = _utc_now()
         session.add(user)
-        _commit_or_rollback(session)
-        session.refresh(user)
+        _finalize_write(session, user, commit=commit)
         return user
 
     def create_session(
@@ -66,6 +88,7 @@ class AuthRepository:
         family_id: str,
         token_hash: str,
         expires_at: datetime,
+        commit: bool = True,
     ) -> AuthSessionRecord:
         record = AuthSessionRecord(
             user_id=user_id,
@@ -74,8 +97,7 @@ class AuthRepository:
             expires_at=expires_at,
         )
         session.add(record)
-        _commit_or_rollback(session)
-        session.refresh(record)
+        _finalize_write(session, record, commit=commit)
         return record
 
     def get_session_by_token_hash(
@@ -93,6 +115,7 @@ class AuthRepository:
         current_session: AuthSessionRecord,
         new_token_hash: str,
         new_expires_at: datetime,
+        commit: bool = True,
     ) -> AuthSessionRecord:
         now = _utc_now()
         replacement = AuthSessionRecord(
@@ -106,8 +129,7 @@ class AuthRepository:
         current_session.revoked_at = now
         current_session.revoked_reason = "rotated"
         current_session.replaced_by_session_id = replacement.id
-        _commit_or_rollback(session)
-        session.refresh(replacement)
+        _finalize_write(session, replacement, commit=commit)
         return replacement
 
     def revoke_session(
@@ -116,11 +138,12 @@ class AuthRepository:
         auth_session: AuthSessionRecord,
         *,
         reason: str,
+        commit: bool = True,
     ) -> None:
         if auth_session.revoked_at is None:
             auth_session.revoked_at = _utc_now()
             auth_session.revoked_reason = reason
-            _commit_or_rollback(session)
+            _finalize_write(session, commit=commit)
 
     def revoke_session_family(
         self,
@@ -128,6 +151,7 @@ class AuthRepository:
         *,
         family_id: str,
         reason: str,
+        commit: bool = True,
     ) -> int:
         now = _utc_now()
         stmt = (
@@ -139,7 +163,7 @@ class AuthRepository:
             .values(revoked_at=now, revoked_reason=reason)
         )
         result = session.execute(stmt)
-        _commit_or_rollback(session)
+        _finalize_write(session, commit=commit)
         return int(result.rowcount or 0)
 
     def revoke_all_user_sessions(
@@ -148,6 +172,7 @@ class AuthRepository:
         *,
         user: UserRecord,
         reason: str,
+        commit: bool = True,
     ) -> int:
         now = _utc_now()
         stmt = (
@@ -161,8 +186,7 @@ class AuthRepository:
         result = session.execute(stmt)
         user.token_version += 1
         user.updated_at = now
-        _commit_or_rollback(session)
-        session.refresh(user)
+        _finalize_write(session, user, commit=commit)
         return int(result.rowcount or 0)
 
     def create_verification_token(
@@ -173,6 +197,7 @@ class AuthRepository:
         purpose: str,
         token_hash: str,
         expires_at: datetime,
+        commit: bool = True,
     ) -> VerificationTokenRecord:
         now = _utc_now()
         # Invalidate any unconsumed older tokens for the same user + purpose
@@ -194,8 +219,7 @@ class AuthRepository:
             expires_at=expires_at,
         )
         session.add(record)
-        _commit_or_rollback(session)
-        session.refresh(record)
+        _finalize_write(session, record, commit=commit)
         return record
 
     def get_verification_token_by_hash(
@@ -215,6 +239,8 @@ class AuthRepository:
         self,
         session: Session,
         record: VerificationTokenRecord,
+        *,
+        commit: bool = True,
     ) -> None:
         record.consumed_at = _utc_now()
-        _commit_or_rollback(session)
+        _finalize_write(session, commit=commit)

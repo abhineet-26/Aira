@@ -1,6 +1,8 @@
 import asyncio
 from datetime import datetime, timezone
 import logging
+import threading
+import weakref
 
 from fastapi import status
 
@@ -11,7 +13,7 @@ from app.providers.base import (
     GroundObservationProvider,
     ProviderError,
 )
-from app.providers.helpers import CORE_POLLUTANTS, compute_freshness
+from app.providers.helpers import CORE_POLLUTANTS, compute_freshness, evaluate_station_freshness
 from app.schemas.environmental import (
     Coordinates,
     EnvironmentalSnapshot,
@@ -48,6 +50,20 @@ class EnvironmentalDataService:
         self._geo_cache: TTLCache[GeoLocation] = TTLCache(geocode_cache_ttl_seconds)
         self._obs_cache: TTLCache[StationObservationBundle] = TTLCache(observation_cache_ttl_seconds)
         self._forecast_cache: TTLCache[ForecastBundle] = TTLCache(forecast_cache_ttl_seconds)
+        self._locks_guard = threading.Lock()
+        self._key_locks: weakref.WeakValueDictionary[tuple[int, str, str], asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
+
+    def _get_key_lock(self, namespace: str, key: str) -> asyncio.Lock:
+        loop_id = id(asyncio.get_running_loop())
+        lock_key = (loop_id, namespace, key)
+        with self._locks_guard:
+            lock = self._key_locks.get(lock_key)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._key_locks[lock_key] = lock
+            return lock
 
     async def resolve_location(
         self,
@@ -76,7 +92,15 @@ class EnvironmentalDataService:
         cache_key = cleaned.lower()
         cached = self._geo_cache.get(cache_key)
         if cached is not None:
-            return cached
+            return cached.model_copy(deep=True)
+
+        async with self._get_key_lock("geo", cache_key):
+            cached = self._geo_cache.get(cache_key)
+            if cached is not None:
+                return cached.model_copy(deep=True)
+            return await self._load_and_cache_location(cleaned, cache_key)
+
+    async def _load_and_cache_location(self, cleaned: str, cache_key: str) -> GeoLocation:
 
         try:
             resolved = await self._geocoder.geocode(cleaned)
@@ -128,13 +152,94 @@ class EnvironmentalDataService:
             retrieved_at=retrieved_at,
         )
 
+    def _refresh_cached_forecast(
+        self, cached: ForecastBundle, retrieved_at: datetime
+    ) -> ForecastBundle:
+        copied = cached.model_copy(deep=True)
+        bundle_freshness = compute_freshness(
+            copied.freshness.observed_at,
+            retrieved_at,
+            self._forecast_stale_minutes,
+        )
+        copied.freshness = bundle_freshness
+        for pollutant in copied.current_pollutants.values():
+            p_freshness = compute_freshness(
+                pollutant.observed_at,
+                retrieved_at,
+                self._forecast_stale_minutes,
+            )
+            pollutant.age_minutes = p_freshness.age_minutes
+            pollutant.is_stale = p_freshness.is_stale
+
+        for point in copied.hourly:
+            for pollutant in point.pollutants.values():
+                if pollutant.observed_at is not None:
+                    p_freshness = compute_freshness(
+                        pollutant.observed_at,
+                        retrieved_at,
+                        self._forecast_stale_minutes,
+                    )
+                    pollutant.age_minutes = p_freshness.age_minutes
+                    pollutant.is_stale = p_freshness.is_stale
+
+        copied.status = "stale" if bundle_freshness.is_stale else "available"
+        if bundle_freshness.is_stale:
+            copied.status_reason = (
+                f"Atmospheric model forecast is {bundle_freshness.age_minutes} mins old "
+                f"(threshold: {self._forecast_stale_minutes} mins)."
+            )
+        return copied
+
+    def _refresh_cached_observation(
+        self, cached: StationObservationBundle, retrieved_at: datetime
+    ) -> StationObservationBundle:
+        copied = cached.model_copy(deep=True)
+        if copied.pollutants:
+            freshness, stale_pollutants = evaluate_station_freshness(
+                copied.pollutants,
+                retrieved_at,
+                self._observation_stale_minutes,
+            )
+            copied.freshness = freshness
+            copied.stale_pollutants = stale_pollutants
+        else:
+            copied.freshness = compute_freshness(
+                copied.freshness.observed_at,
+                retrieved_at,
+                self._observation_stale_minutes,
+            )
+            stale_pollutants = list(copied.stale_pollutants)
+
+        copied.status = "stale" if copied.freshness.is_stale else "available"
+        if stale_pollutants:
+            copied.status_reason = (
+                f"Stale measurements ({', '.join(stale_pollutants)}); oldest reading is "
+                f"{copied.freshness.age_minutes} mins old "
+                f"(threshold: {self._observation_stale_minutes} mins)."
+            )
+        elif not copied.freshness.is_stale and (copied.status_reason or "").startswith(
+            "Stale measurements ("
+        ):
+            copied.status_reason = None
+        return copied
+
     async def _get_forecast(
         self, location: GeoLocation, retrieved_at: datetime
     ) -> ForecastBundle:
         key = f"fc:{location.coordinates.latitude:.3f}:{location.coordinates.longitude:.3f}"
         cached = self._forecast_cache.get(key)
         if cached is not None:
-            return cached
+            return self._refresh_cached_forecast(cached, retrieved_at)
+
+        async with self._get_key_lock("fc", key):
+            cached = self._forecast_cache.get(key)
+            if cached is not None:
+                return self._refresh_cached_forecast(cached, retrieved_at)
+            return await self._load_and_cache_forecast(location, retrieved_at, key)
+
+    async def _load_and_cache_forecast(
+        self, location: GeoLocation, retrieved_at: datetime, key: str
+    ) -> ForecastBundle:
 
         try:
             bundle = await self._forecast_provider.fetch_forecast(location)
@@ -156,19 +261,31 @@ class EnvironmentalDataService:
             )
 
         if bundle.status in ("available", "stale"):
-            self._forecast_cache.set(key, bundle)
+            self._forecast_cache.set(key, bundle.model_copy(deep=True))
         return bundle
 
     async def _get_ground_observation(
         self, location: GeoLocation, retrieved_at: datetime
     ) -> StationObservationBundle:
         city_key = (location.city or location.resolved_name or "").strip().lower()
+        locality_key = location.query.split(",")[0].strip().lower()
         key = (
-            f"obs:{city_key}:{location.coordinates.latitude:.2f}:{location.coordinates.longitude:.2f}"
+            f"obs:{city_key}:{locality_key}:"
+            f"{location.coordinates.latitude:.2f}:{location.coordinates.longitude:.2f}"
         )
         cached = self._obs_cache.get(key)
         if cached is not None:
-            return cached
+            return self._refresh_cached_observation(cached, retrieved_at)
+
+        async with self._get_key_lock("obs", key):
+            cached = self._obs_cache.get(key)
+            if cached is not None:
+                return self._refresh_cached_observation(cached, retrieved_at)
+            return await self._load_and_cache_observation(location, retrieved_at, key)
+
+    async def _load_and_cache_observation(
+        self, location: GeoLocation, retrieved_at: datetime, key: str
+    ) -> StationObservationBundle:
 
         reasons: list[str] = []
         last_unconfigured: StationObservationBundle | None = None
@@ -192,7 +309,7 @@ class EnvironmentalDataService:
                 continue
 
             if obs.status in ("available", "stale"):
-                self._obs_cache.set(key, obs)
+                self._obs_cache.set(key, obs.model_copy(deep=True))
                 return obs
 
             if obs.status == "unconfigured":

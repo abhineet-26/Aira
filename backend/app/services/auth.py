@@ -46,6 +46,7 @@ class AuthService:
         user: UserRecord,
         settings: Settings,
         jwt_secret: str,
+        commit: bool = True,
     ) -> tuple[AuthSessionResponse, str, str]:
         raw_refresh = generate_opaque_token()
         csrf_token = generate_opaque_token()
@@ -56,6 +57,7 @@ class AuthService:
             family_id=str(uuid.uuid4()),
             token_hash=hash_token(raw_refresh),
             expires_at=refresh_expires,
+            commit=commit,
         )
         access_token, expires_in = create_access_token(
             user_id=user.id,
@@ -74,29 +76,25 @@ class AuthService:
             csrf_token,
         )
 
-    def _dispatch_verification_email(
+    def _prepare_verification_token(
         self,
         db: Session,
         *,
-        user: UserRecord,
+        user_id: str,
         settings: Settings,
-        email_provider: EmailProvider,
-    ) -> None:
+        commit: bool,
+    ) -> tuple[str, datetime]:
         raw_token = generate_opaque_token()
         expires_at = _utc_now() + timedelta(hours=settings.email_verification_ttl_hours)
         self._repository.create_verification_token(
             db,
-            user_id=user.id,
+            user_id=user_id,
             purpose="email_verification",
             token_hash=hash_token(raw_token),
             expires_at=expires_at,
+            commit=commit,
         )
-        email_provider.send_verification_email(
-            recipient_email=user.email,
-            display_name=user.display_name,
-            token=raw_token,
-            expires_at=expires_at,
-        )
+        return raw_token, expires_at
 
     def register(
         self,
@@ -125,6 +123,27 @@ class AuthService:
                 email=normalized_email,
                 password_hash=pw_hash,
                 display_name=display_name,
+                commit=False,
+            )
+            raw_verification_token, expires_at = self._prepare_verification_token(
+                db,
+                user_id=user.id,
+                settings=settings,
+                commit=False,
+            )
+            session_resp, raw_refresh, csrf_token = self._issue_session(
+                db,
+                user=user,
+                settings=settings,
+                jwt_secret=jwt_secret,
+                commit=False,
+            )
+            self._repository.commit(db)
+            db.refresh(user)
+            session_resp = AuthSessionResponse(
+                access_token=session_resp.access_token,
+                expires_in_seconds=session_resp.expires_in_seconds,
+                user=UserResponse.model_validate(user),
             )
         except IntegrityError as exc:
             db.rollback()
@@ -133,16 +152,19 @@ class AuthService:
                 message="An account with that email address already exists.",
                 status_code=status.HTTP_409_CONFLICT,
             ) from exc
+        except Exception:
+            db.rollback()
+            raise
 
         mailer = email_provider or MetadataOnlyEmailProvider()
-        self._dispatch_verification_email(
-            db,
-            user=user,
-            settings=settings,
-            email_provider=mailer,
+        mailer.send_verification_email(
+            recipient_email=user.email,
+            display_name=user.display_name,
+            token=raw_verification_token,
+            expires_at=expires_at,
         )
         logger.info("Registered user account id=%s", user.id)
-        return self._issue_session(db, user=user, settings=settings, jwt_secret=jwt_secret)
+        return session_resp, raw_refresh, csrf_token
 
     def login(
         self,
@@ -171,7 +193,8 @@ class AuthService:
                 user.failed_login_attempts += 1
                 if user.failed_login_attempts >= settings.login_max_failed_attempts:
                     user.locked_until = now + timedelta(minutes=settings.login_lockout_minutes)
-                self._repository.save_user(db, user)
+                # Security event: persist lockout counter before raising AppError.
+                self._repository.save_user(db, user, commit=True)
             raise AppError(
                 code="invalid_credentials",
                 message="Invalid email or password.",
@@ -185,13 +208,32 @@ class AuthService:
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
-        if user.failed_login_attempts > 0 or user.locked_until is not None:
-            user.failed_login_attempts = 0
-            user.locked_until = None
-            user = self._repository.save_user(db, user)
+        try:
+            if user.failed_login_attempts > 0 or user.locked_until is not None:
+                user.failed_login_attempts = 0
+                user.locked_until = None
+                user = self._repository.save_user(db, user, commit=False)
+
+            session_resp, raw_refresh, csrf_token = self._issue_session(
+                db,
+                user=user,
+                settings=settings,
+                jwt_secret=jwt_secret,
+                commit=False,
+            )
+            self._repository.commit(db)
+            db.refresh(user)
+            session_resp = AuthSessionResponse(
+                access_token=session_resp.access_token,
+                expires_in_seconds=session_resp.expires_in_seconds,
+                user=UserResponse.model_validate(user),
+            )
+        except Exception:
+            db.rollback()
+            raise
 
         logger.info("User logged in id=%s", user.id)
-        return self._issue_session(db, user=user, settings=settings, jwt_secret=jwt_secret)
+        return session_resp, raw_refresh, csrf_token
 
     def refresh(
         self,
@@ -311,12 +353,18 @@ class AuthService:
         user = self._repository.get_user_by_email(db, email.strip().lower())
         if user is None or user.is_verified or not user.is_active:
             return
-        mailer = email_provider or MetadataOnlyEmailProvider()
-        self._dispatch_verification_email(
+        raw_token, expires_at = self._prepare_verification_token(
             db,
-            user=user,
+            user_id=user.id,
             settings=settings,
-            email_provider=mailer,
+            commit=True,
+        )
+        mailer = email_provider or MetadataOnlyEmailProvider()
+        mailer.send_verification_email(
+            recipient_email=user.email,
+            display_name=user.display_name,
+            token=raw_token,
+            expires_at=expires_at,
         )
 
     def verify_email(self, db: Session, *, raw_token: str) -> UserRecord:
@@ -346,9 +394,16 @@ class AuthService:
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        self._repository.consume_verification_token(db, record)
-        user.is_verified = True
-        updated = self._repository.save_user(db, user)
+        try:
+            self._repository.consume_verification_token(db, record, commit=False)
+            user.is_verified = True
+            updated = self._repository.save_user(db, user, commit=False)
+            self._repository.commit(db)
+            db.refresh(updated)
+        except Exception:
+            db.rollback()
+            raise
+
         logger.info("Verified user email id=%s", updated.id)
         return updated
 
@@ -371,6 +426,7 @@ class AuthService:
             purpose="password_reset",
             token_hash=hash_token(raw_token),
             expires_at=expires_at,
+            commit=True,
         )
         mailer = email_provider or MetadataOnlyEmailProvider()
         mailer.send_password_reset_email(
@@ -413,9 +469,20 @@ class AuthService:
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        self._repository.consume_verification_token(db, record)
-        user.password_hash = hash_password(new_password)
-        user.failed_login_attempts = 0
-        user.locked_until = None
-        self._repository.revoke_all_user_sessions(db, user=user, reason="password_reset")
+        try:
+            self._repository.consume_verification_token(db, record, commit=False)
+            user.password_hash = hash_password(new_password)
+            user.failed_login_attempts = 0
+            user.locked_until = None
+            self._repository.revoke_all_user_sessions(
+                db,
+                user=user,
+                reason="password_reset",
+                commit=False,
+            )
+            self._repository.commit(db)
+        except Exception:
+            db.rollback()
+            raise
+
         logger.info("Password reset completed and sessions revoked user_id=%s", user.id)
