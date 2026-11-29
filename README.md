@@ -1,152 +1,288 @@
+<div align="center">
+
 # Aira — Clean Air Intelligence Companion
 
-A calm, botanical-minimalist web companion that helps households interpret local air quality data and plan practical daily adjustments across home, commute, and outdoor activity windows.
+*Understand your air. Make better everyday decisions.*
 
-> **Release Readiness Status:** Aira now includes **Stage 1A (PostgreSQL 16+ / Alembic / Redis distributed rate limiting / CI)** and **Stage 1B (multi-user email+password authentication, rotating refresh sessions, and per-user `owner_user_id` isolation)**. Authenticated routes fail closed (`404`/`503`) in `AIRA_ENV="production"` unless `AIRA_JWT_SECRET` (`>=32` chars) is configured, and Ask Aira also defaults to `AIRA_GEMINI_PUBLIC_ACCESS_MODE="disabled"` (`503`) in production. **Aira is still NOT ready for public commercial launch** until transactional email delivery SaaS, commercial external-data licensing (Open-Meteo/OpenAQ/`data.gov.in`), managed Postgres PITR backups, secret rotation, and privacy/legal readiness are completed. See [docs/release_readiness.md](docs/release_readiness.md).
+A calm, botanical-minimalist web application that pairs verified ground-station air-quality observations, atmospheric model forecasts, and deterministic household rules to guide daily routines without fabricating health claims or AQI metrics.
 
-## Documentation Map
+[![Aira CI](https://github.com/abhineet-26/Aira/actions/workflows/ci.yml/badge.svg)](https://github.com/abhineet-26/Aira/actions/workflows/ci.yml)
+![React 19](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript-163d32?style=flat-square)
+![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Python%203.12-2f5e4d?style=flat-square)
+![PostgreSQL 16 + Redis 7](https://img.shields.io/badge/Data-PostgreSQL%2016%20%2B%20Redis%207-3b6e5c?style=flat-square)
 
-- [docs/architecture.md](docs/architecture.md) — End-to-end frontend/backend architecture, Stage 1A/1B auth & ownership boundaries, caching, migrations, Phase 2–7 engines, and demo-only boundaries.
-- [docs/database_migrations.md](docs/database_migrations.md) — Alembic migration workflow, safe startup migration serialization (`pg_advisory_xact_lock`), PostgreSQL 16+ vs. SQLite compatibility, and legacy unowned-row quarantine policy.
-- [docs/api_reference.md](docs/api_reference.md) — Complete `/api/v1/*` endpoint reference (including `/api/v1/auth/*`), schemas, error envelopes, and production fail-closed behavior.
-- [docs/release_readiness.md](docs/release_readiness.md) — Environment variables, secret-handling rules, Render Blueprint deployment guide ([render.yaml](render.yaml)), Stage 1B security test matrix, commercial safeguards, and < 10 MB repository budget policy.
-- [backend/docs/phase7_impact_api_contract.md](backend/docs/phase7_impact_api_contract.md) — Frozen Phase 7 (`phase7-v1`) Impact Tracking API contract and emission-factor tables.
+**[Live Application](https://aira-web-cf9b.onrender.com)** · **[Repository](https://github.com/abhineet-26/Aira)** · **[Architecture](docs/architecture.md)** · **[API Reference](docs/api_reference.md)** · **[Release Readiness](docs/release_readiness.md)**
 
-## Ubuntu / Linux Setup & Development Workflows
+<br />
+
+<img src="docs/screenshots/today-dashboard.webp" alt="Aira Today Dashboard running live on Render showing CPCB Indian NAQI fail-closed provenance and Open-Meteo atmospheric forecasts" width="960" />
+
+</div>
+
+---
+
+## Overview
+
+Households rarely struggle with a lack of raw pollution numbers—they struggle to interpret what mixed air-quality indices mean for their actual day. Regional AQI feeds omit averaging-period context, forecast models look interchangeable with official monitoring stations, and generic advice blurs personal exposure reduction with emissions savings.
+
+Aira separates **measured ground observations**, **atmospheric dispersion forecasts**, and **personal household routines** inside one calm, multi-user web workspace:
+
+- Distinguishes official **CPCB Indian NAQI** eligibility from **Open-Meteo model forecasts** (`is_indian_naqi: false`) at the API, schema, and UI levels.
+- Evaluates exposure protection and emissions reduction independently through **deterministic rules** rather than generative guessing.
+- Tracks explicitly confirmed household actions with auditable **WRI India GHG Program** emission factors—recording `unquantified` honestly whenever inputs or factors do not justify a number.
+- Persists household profiles, room readings, and action receipts behind multi-user **Argon2id authentication**, rotating `HttpOnly` sessions, CSRF protection, and strict per-user ownership isolation.
+
+> **Project Status Notice:** Aira is deployed on Render (`https://aira-web-cf9b.onrender.com`) as a live portfolio/demo environment with Stage 1A (PostgreSQL 16 + Alembic + Redis rate limiting + 5-job CI) and Stage 1B (multi-user auth + `owner_user_id` isolation) complete and fail-closed. Transactional email delivery SaaS, commercial data licensing, and privacy/legal readiness remain incomplete; Aira is **not** ready for public commercial launch.
+
+---
+
+## Key Capabilities
+
+All screenshots below were captured directly from [aira-web-cf9b.onrender.com](https://aira-web-cf9b.onrender.com) (`1440×900` desktop and `390×844` mobile) with no synthetic edits or private account data.
+
+<table>
+  <tr>
+    <td width="55%" valign="top">
+      <h3>Today Dashboard & Responsive Mobile View</h3>
+      <p><strong>Status:</strong> Functional live backend integration (with optional sample mode in non-production builds).</p>
+      <p>Displays verified station status or fail-closed <code>Insufficient 16h Data</code> notices alongside Open-Meteo model forecasts, interactive D3 trajectory charts, deterministic family priorities, and household air summaries. Adapts from multi-column wide desktops to single-column mobile screens.</p>
+    </td>
+    <td width="45%" valign="top">
+      <img src="docs/screenshots/today-mobile.webp" alt="Aira responsive mobile view with D3 24-hour trajectory chart" width="240" />
+    </td>
+  </tr>
+</table>
+
+<details open>
+<summary><strong>Explore All Application Screens</strong></summary>
+
+| Screen | Role & Capabilities | Implementation Status | Preview |
+|---|---|---|---|
+| **Routine Radar** | Cross-references 3-hour Open-Meteo dispersion horizons and deterministic Phase 4 rules into `Exposure Protection` vs. `Emissions Reduction` actions. | Live ground/forecast + Phase 4 rule evaluation; side-by-side schedule comparison slots use fixed demonstration templates. | <img src="docs/screenshots/routine-radar.webp" alt="Routine Radar live forecast windows and Phase 4 rules" width="420" /> |
+| **Indoor Air Coach** | Logs measured or estimated room-level PM2.5/PM10 readings to authenticated household profiles, surfaces ventilation guidance, and includes an evidence-based botanical realism note. | Persisted room observations and Phase 4 indoor actions are live; sample hardware node pairing cards (`Pair` / `Boost`) and habits catalog are demo/simulation surfaces. | <img src="docs/screenshots/indoor-air-coach.webp" alt="Indoor Air Coach persisted room logger and ventilation chart" width="420" /> |
+| **Impact Receipts** | Records explicitly confirmed actions (`confirmed_completed: true`), separates exposure habits from emissions shifts, and renders 7-day rhythm buckets with WRI India emission-factor provenance. | Full authenticated backend ledger, idempotency deduplication, and timezone-aware aggregation (`/api/v1/impact/*`). Unauthenticated visitors see a fail-closed sign-in prompt. | <img src="docs/screenshots/impact-receipts.webp" alt="Impact Receipts ledger showing sign-in isolation prompt and methodology breakdown" width="420" /> |
+| **Neighbourhood Circle** | Illustrates privacy-preserving collective goals, zero-idling school zones, and household participation totals. | **Demo / simulation only** (clearly badged in UI); reads the household's saved opt-in preference flag without claiming real neighborhood impact. | <img src="docs/screenshots/neighbourhood-circle.webp" alt="Neighbourhood Circle simulation view" width="420" /> |
+| **Ask Aira** | Conversational guidance backed by live environmental telemetry, deterministic Phase 4 context, optional server-side Gemini explanations, and automatic `deterministic_fallback`. | Authenticated endpoint with per-user minute/daily quotas (`AIRA_GEMINI_PUBLIC_ACCESS_MODE="disabled"` by default in production unless gateway-enabled). | <img src="docs/screenshots/ask-aira.webp" alt="Ask Aira conversational workspace and live context sidebar" width="420" /> |
+| **Profile & Settings + Onboarding** | 4-step household wizard, member sensitivity management, tri-state (`true` / `false` / `null`) capability controls, and inline authentication controls (`Sign In`, `Register`, email token verify, password reset). | Live PostgreSQL-backed auth, household CRUD, and member management (`/api/v1/auth/*`, `/api/v1/household/*`). | <img src="docs/screenshots/profile-settings.webp" alt="Sanctuary Profile and Account Access controls" width="420" /> |
+
+</details>
+
+---
+
+## How Aira Works
+
+```mermaid
+flowchart LR
+    Sources["Environmental Sources<br/>(data.gov.in CPCB · OpenAQ v3 · Open-Meteo)"] --> Validate["Validation & Provenance<br/>(Unit checks · Freshness · Coverage proof)"]
+    Validate --> NAQI["Phase 3: CPCB NAQI Engine<br/>(Deterministic · Fails closed &lt; 16h)"]
+    Validate --> Decision["Phase 4: Decision Engine<br/>(Exposure vs. Emissions rules)"]
+    Household["Authenticated Household State<br/>(PostgreSQL 16 · owner_user_id)"] --> Decision
+    NAQI --> Decision
+    Decision --> Assistant["Phase 6: Ask Aira<br/>(Optional Gemini + Deterministic Fallback)"]
+    Decision --> UI["React 19 + D3 Workspace"]
+    Assistant --> UI
+```
+
+1. **Environmental data sources** — Fetches geocoding, air-quality, and boundary-layer weather forecasts from Open-Meteo alongside official Indian ground observations (`data.gov.in` CPCB feed, with OpenAQ v3 radius fallback) through a TTL-cached `httpx2` client.
+2. **Validation & provenance** — Preserves original units (marking unrecognized units `unknown`), tracks per-pollutant staleness independently (`is_stale`), and enforces exact origin flags so forecasts never pose as ground measurements.
+3. **Deterministic air-quality & recommendation engines** — Computes Indian NAQI strictly when 16h+ verified coverage and pollutant requirements are met (Phase 3), then evaluates prioritized `exposure_protection` and `emissions_reduction` rules in pure deterministic Python (Phase 4).
+4. **Optional Gemini explanations** — In Phase 6, `POST /api/v1/assistant/ask` formats pre-verified telemetry and deterministic rules into grounded explanations via Gemini Interactions API v1 (with prompt-injection sanitization, schema guardrails, and automatic deterministic fallback).
+5. **User-facing application** — Presents honest `live` vs. `demo` views via typed service adapters in [src/services/](src/services/), holding JWT access tokens strictly in browser memory.
+
+---
+
+## Data Integrity & Safety
+
+Aira encodes strict truthfulness boundaries directly into backend validators, response models, and frontend adapters:
+
+- **Measured observations vs. forecasts:** Open-Meteo CAMS air quality (`PM2.5`, `PM10`, `EAQI`, `US AQI`) and weather data always carry `is_indian_naqi: false` and are displayed separately from Indian ground-station telemetry.
+- **Fail-closed CPCB NAQI scoring:** Phase 3 computes an official Indian NAQI only when `is_stale=false`, `coverage_verified=true`, exact units (`mg/m³` for `CO`, `µg/m³` otherwise), >=16-hour averaging coverage, and >=3 valid pollutants including `PM2.5` or `PM10` are established. Single-timestamp station snapshots (such as OpenAQ `/latest` or `data.gov.in` snapshots without coverage proof) fail closed as `insufficient_data`—which is visible live on the deployed dashboard above.
+- **Deterministic core, constrained LLM:** AI explanations cannot invent AQI scores, override deterministic rule rankings, omit uncertainty disclaimers, or offer medical directives.
+- **No fabricated emissions or health benefits:** Phase 7 (`/api/v1/impact/*`) requires `confirmed_completed: true` (`extra="forbid"`), quantifies only trips backed by published **WRI India / CII / TERI** tailpipe factors (`walk`, `cycle`, `suburban_rail`), explicitly sets `avoided_emissions_kg_co2: null` (`unquantified`) for missing inputs or `metro_mrts`/`bus_city`/`carpool`/`idling_avoidance`, and separates personal **exposure protection** from **emissions reduction**—never claiming individual household actions lower neighborhood-wide AQI.
+
+> For detailed formula reconciliation, breakpoint truncation assumptions, and the frozen `phase7-v1` impact contract, see [docs/architecture.md](docs/architecture.md), [docs/api_reference.md](docs/api_reference.md), and [backend/docs/phase7_impact_api_contract.md](backend/docs/phase7_impact_api_contract.md).
+
+---
+
+## Technology Stack
+
+| Layer | Technologies Used in This Repository |
+|---|---|
+| **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), D3 v7 (`d3`), Lucide Icons (`lucide-react`), Motion |
+| **Backend** | Python 3.12, FastAPI, Uvicorn, Pydantic v2 & `pydantic-settings`, SQLAlchemy 2.0, `httpx2`, `python-dotenv` |
+| **Database & Infrastructure** | PostgreSQL 16+ (`psycopg[binary]` v3) in production, Alembic (`alembic`), SQLite (WAL + foreign-key pragmas) for local dev/test, Redis 7 (`redis-py`) rate limiting, Docker & Docker Compose (`backend/Dockerfile`, `docker-compose.yml`), Render Blueprint (`render.yaml`) |
+| **AI Integration** | Server-side Google Gemini Interactions API v1 (`gemini-4-hydrogen` default via `backend/app/services/assistant.py`, deterministic fallback when unconfigured/unavailable) |
+| **Testing & CI** | Pytest, Node `tsx --test` adapter/client suite, `tsc --noEmit`, `pip-audit`, `npm audit`, Gitleaks secret scan, and 5-job GitHub Actions workflow including mandatory headless Chrome E2E (`.github/workflows/ci.yml`) |
+
+---
+
+## Architecture & Security
+
+- **API & Single-Origin Serving:** FastAPI exposes versioned `/api/v1/*` routes (`auth`, `environmental`, `air-quality`, `recommendations`, `household`, `impact`, `assistant`, `health`, `ready`) alongside static serving and SPA client-route fallback for the Vite `dist/` bundle (`backend/app/main.py`)—preserving JSON `404` responses on unknown `/api/*` paths and disabling Swagger/OpenAPI (`/docs`, `/redoc`, `/openapi.json`) when `AIRA_ENV="production"`.
+- **Database & Safe Migrations:** Production enforces PostgreSQL 16+, skips `Base.metadata.create_all()`, and runs Alembic (`backend/alembic/versions/`) serialized via `pg_advisory_xact_lock`. Legacy pre-auth rows remain quarantined (`owner_user_id = NULL`, excluded from every authenticated query). See [docs/database_migrations.md](docs/database_migrations.md).
+- **Distributed Rate Limiting & Proxy Boundary:** Production enforces Redis-backed rate limits and quotas (failing closed with `503 rate_limiter_unavailable` rather than falling back to per-process memory). Under Render's shared ingress proxy topology, `render.yaml` retains loopback-only `--forwarded-allow-ips="127.0.0.1"`, `--workers 1`, and `AIRA_TRUSTED_PROXY_CIDRS="[]"`, applying pseudonymous HMAC-SHA256 identity/token buckets plus independent route-global capacity limits.
+- **Authentication & Ownership Isolation:**
+  - **Password hashing:** Argon2id (`pwdlib` + `argon2-cffi`).
+  - **Token & cookie design:** Short-lived HS256 `Bearer` access JWTs (`15 min`) kept **exclusively in client memory** (`localStorage` is never used for tokens), paired with rotating SHA-256 `HttpOnly; SameSite=Lax` refresh cookies (`family_id` reuse revocation) and double-submit `X-CSRF-Token` + strict `Origin`/`Referer` checks.
+  - **IDOR prevention:** Every `/api/v1/household/*`, `/api/v1/impact/*`, and optional `household_id` lookup enforces `owner_user_id = current_user.id`, returning non-disclosing `404` on foreign or quarantined rows.
+  - **Continuous Verification:** Automated CI enforces all backend SQLite + PostgreSQL 16 / Redis 7 tests, dependency & secret scans, frontend tests + `dist/` secret scan, and mandatory headless Chrome authentication tests (`AIRA_REQUIRE_BROWSER_E2E=1`) with third-party cookies blocked ([backend/tests/test_browser_auth_e2e.py](backend/tests/test_browser_auth_e2e.py)).
+
+Full endpoint schemas and security matrices are documented in [docs/architecture.md](docs/architecture.md), [docs/api_reference.md](docs/api_reference.md), and [docs/release_readiness.md](docs/release_readiness.md).
+
+---
+
+## Run Locally
+
+Verified setup workflow for **Ubuntu / Linux**:
 
 ### Prerequisites
 
-- **Python:** 3.12+ (`python3-venv`, `pip`)
-- **Node.js & npm:** Node.js 20+ / 22+ and `npm`
+- **Python 3.12+** (with `python3-venv` and `pip`)
+- **Node.js 20+ / 22+** and **npm**
+- *(Optional)* **Docker & Docker Compose** for the PostgreSQL 16 + Redis 7 container stack
 
-### 1. Environment Configuration
-
-Copy `.env.example` to `.env` when configuring local overrides:
+### 1. Clone and Configure Environment
 
 ```bash
+git clone https://github.com/abhineet-26/Aira.git
+cd Aira
 cp .env.example .env
 ```
 
-Key environment variables (full reference in [docs/release_readiness.md](docs/release_readiness.md)):
+`.env.example` configures safe local defaults (`AIRA_ENV="development"`, SQLite `sqlite:///./data/aira.db`, `GEMINI_API_KEY=""` for `deterministic_fallback`, `VITE_API_BASE_URL="http://localhost:8000"`).
 
-- **Backend (`backend/app/core/config.py`, prefix `AIRA_`):** `AIRA_ENV` (`development` | `test` | `production`), `AIRA_LOG_LEVEL`, `AIRA_CORS_ORIGINS` (never `*`), `AIRA_DATABASE_URL` (default `sqlite:///./data/aira.db`), `AIRA_REDIS_URL`, `AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED`, `AIRA_RATE_LIMIT_BACKEND`, Stage 1B auth & quota settings (`AIRA_JWT_SECRET`, `AIRA_ACCESS_TOKEN_TTL_MINUTES`, `AIRA_REFRESH_TOKEN_TTL_DAYS`, `AIRA_AUTH_COOKIE_SECURE`, `AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES`, `AIRA_LOGIN_MAX_FAILED_ATTEMPTS`, `AIRA_LOGIN_LOCKOUT_MINUTES`, `AIRA_AUTH_RATE_LIMIT_PER_MINUTE`, `AIRA_ASSISTANT_USER_RATE_LIMIT_PER_MINUTE`, `AIRA_ASSISTANT_USER_DAILY_QUOTA`), `AIRA_PROVIDER_TIMEOUT_SECONDS`, `AIRA_GEOCODE_CACHE_TTL_SECONDS`, `AIRA_OBSERVATION_CACHE_TTL_SECONDS`, `AIRA_FORECAST_CACHE_TTL_SECONDS`, `AIRA_OBSERVATION_STALE_MINUTES`, `AIRA_FORECAST_STALE_MINUTES`, `AIRA_INDOOR_OBSERVATION_STALE_MINUTES`, `AIRA_INDOOR_FUTURE_CLOCK_SKEW_MINUTES`, `AIRA_ENABLE_UNAUTHENTICATED_HOUSEHOLD_API`, `AIRA_ENABLE_UNAUTHENTICATED_IMPACT_API`, `AIRA_GEMINI_MODEL`, `AIRA_GEMINI_TIMEOUT_SECONDS`, `AIRA_GEMINI_MAX_OUTPUT_TOKENS`, `AIRA_GEMINI_PUBLIC_ACCESS_MODE`, `AIRA_ASSISTANT_GATEWAY_TOKEN`.
-- **Server-only provider keys (unprefixed aliases):** `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `GEMINI_API_KEY`.
-- **Frontend (`src/services/apiClient.ts`):** `VITE_API_BASE_URL` (default `http://localhost:8000`), `VITE_AIRA_DATA_MODE` (`live` | `demo`, default `live`).
-- **Secret handling:** Never put `AIRA_JWT_SECRET`, `GEMINI_API_KEY`, `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, or `AIRA_ASSISTANT_GATEWAY_TOKEN` in `src/` or any `VITE_*` variable. `.env.example` defaults `GEMINI_API_KEY=""` so unconfigured local runs safely enter `deterministic_fallback` without rejected live Gemini API calls.
+### 2. Install Frontend Dependencies
 
-### 2. Backend (Python + FastAPI + Alembic)
+```bash
+npm ci
+```
 
-In `development`/`test`, SQLite tables and migrations are initialized automatically during FastAPI lifespan startup (`init_db()`), or manually with Alembic (`cd backend && alembic upgrade head`). In `production`, `init_db()` is intentionally skipped and `alembic upgrade head` must run against PostgreSQL 16+ prior to starting workers (see [docs/database_migrations.md](docs/database_migrations.md)).
+### 3. Set Up Python Virtual Environment & Backend Dependencies
 
 ```bash
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
+```
+
+### 4. Apply Database Migrations & Start Backend
+
+```bash
+# Inside backend/ with .venv active
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
-Multi-service local container stack (`postgres:16-alpine`, `redis:7-alpine`, `alembic upgrade head` init, backend API):
+### 5. Start the Frontend Dev Server
+
+From the repository root in a second terminal:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:3000` (or the Vite URL shown). *(Optional)* To run the multi-service PostgreSQL 16 + Redis 7 + FastAPI container stack:
 
 ```bash
 docker compose up --build
 ```
 
-Run backend tests:
+### 6. Run Tests & Checks
 
 ```bash
-cd backend
-source .venv/bin/activate
-pytest
-```
+# Backend tests (from backend/ with .venv active; add AIRA_REQUIRE_BROWSER_E2E=1 if Chrome is installed)
+pytest -v --tb=short
 
-### 3. Frontend (React 19 + Vite + Tailwind CSS + D3)
-
-```bash
-npm install
-npm run dev
-```
-
-Frontend lint, tests, and production build:
-
-```bash
+# Frontend TypeScript check, unit/adapter tests, and production build (from repo root)
 npm run lint
 ./node_modules/.bin/tsx --test src/services/__tests__/*.test.ts
 npm run build
 ```
 
-## Architecture & Phase Summary
+---
 
-#### Phase 1 System Endpoints
-- `GET /api/v1/health` — Process liveness check.
-- `GET /api/v1/ready` — Readiness check verifying SQLite connectivity (`SELECT 1`).
+## Environment Variables
 
-#### Phase 2 Environmental Data Integration
-- `GET /api/v1/environmental/snapshot?location=...` (or `latitude` & `longitude`) — Returns raw-normalized ground-station observations and model forecasts with explicit source attribution, original units, timestamps, freshness flags, and unavailability warnings.
-- **Model Forecasts (`forecast`):** Open-Meteo Geocoding, Air Quality (CAMS: PM2.5, PM10, NO₂, O₃, SO₂, CO, EAQI, US AQI), and Weather (temperature, humidity, 10m wind, boundary-layer height). Keyless; explicitly marked `is_indian_naqi: false` and never labeled as CPCB observations.
-- **Ground Observations (`measured`):** Official Indian CPCB real-time feed via `data.gov.in` resource `3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69` (requires `DATA_GOV_IN_API_KEY`), with OpenAQ v3 radius lookup fallback (requires `OPENAQ_API_KEY`, preserving provider & license attribution). Unknown units are preserved explicitly as `unknown`, individual pollutant staleness is tracked separately, and absent/failed feeds report `unconfigured` or `unavailable` without forecast substitution.
+All `backend/app/core/config.py` settings use the `AIRA_` prefix unless noted as unprefixed server aliases.
 
-#### Phase 3 Indian AQI Interpretation Engine
-- `GET /api/v1/air-quality/interpretation?location=...` — Evaluates measured station observations with the deterministic CPCB NAQI engine (`PM2.5`, `PM10`, `NO2`, `SO2`, `CO`, `O3`, `NH3`, `Pb`), failing closed unless `is_stale=false`, `coverage_verified=true`, exact units (`mg/m³` for CO, `µg/m³` otherwise), 24h vs. 8h (`CO`/`O3`) averaging periods, >=16h data coverage, and >=3 valid pollutants including `PM2.5` or `PM10` are established.
-- **Citing inspected CPCB primary sources & engineering interpretations:**
-  - *Primary CPCB sources inspected directly:* Original CPCB National Air Quality Index Final Report ([FINAL-REPORT_AQI_.pdf](https://www.cpcb.gov.in/displaypdf.php?id=bmF0aW9uYWwtYWlyLXF1YWxpdHktaW5kZXgvRklOQUwtUkVQT1JUX0FRSV8ucGRm): Section 3.3.4 pp. 30–32 & Table 3.11 p. 35 for breakpoints and the O₃ `*One hourly monitoring (for mathematical calculation only)` footnote; Section 3.5 p. 37 for `Ip = [{(I_HI - I_LO)/(B_HI - B_LO)} * (Cp - B_LO)] + I_LO` and `"subtract one from ILO, if ILO is greater than 50"`; Section 3.7 p. 44 for >=3 pollutants and minimum 16-hour sub-index data coverage) alongside CPCB's spreadsheet calculator (`https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xlsx`).
-  - *Sub-index formula reconciliation:* `AQI-Calculator.xlsx` (`ROUND(((I_Hi - I_Lo)/(BP_Hi - BP_Lo)) * (Cp - BP_Lo) + I_Lo, 0)` on discrete stepped bounds without subtracting 1) yields `PM2.5`: `31 -> 51`, `34 -> 56` (`56.07`), `45 -> 75` (`74.66`), `58 -> 97` (`96.62`), `60 -> 100`. In contrast, literal Section 3.5 `I_LO - 1` (`50..100` over `31..60`) yields `31 -> 50`, `34 -> 55`, `45 -> 74`; continuous prior-category anchors `(30, 50)` yield `34 -> 57`, `45 -> 75`, `60 -> 100` but `31 -> 52`; stepped bounds with `ceil` give `51, 57, 75, 100` but contradict `ROUND(..., 0)` in the workbook; and CPCB's September 2016 bulletin lists `31 -> 51`, `34 -> 57`, `45 -> 75`, `60 -> 100`. No single linear formula with `ROUND_HALF_UP` yields all four 2016 examples simultaneously. Aira retains the executable `AQI-Calculator.xlsx` formula and labels it explicitly as an **engineering interpretation** rather than claiming unambiguous equivalence across every CPCB publication.
-  - *Concentration truncation ($C_p$):* Neither CPCB Final Report (Sections 2.2.1 / 3.5) nor `AQI-Calculator.xlsx` specifies `TRUNC`/`ROUNDDOWN`, which causes un-truncated values such as `PM2.5 = 30.999`, `CO = 1.099`, or `Pb = 0.599` to overshoot Band 1 (`0–50`) or fall into stepped table gaps under `MATCH`. Aira applies and documents breakpoint-precision truncation toward zero—integer (`0` decimals) for `PM2.5`, `PM10`, `NO2`, `SO2`, `O3`, `NH3`, and `0.1` (`1` decimal) for `CO` and `Pb`—as an explicit engineering assumption.
-  - *Ozone 1-hour fallback, timezone validation, & conservative 16-hour safeguard:* All timestamps (`observed_at`, `window_start`, `window_end`) must be timezone-aware (naive datetimes fail closed with `invalid_timestamp`; explicit offsets such as `+05:30` are preserved). When truncated 8-hour `O3 > 208 µg/m³` (Table 3.11 footnote `*One hourly monitoring`), scoring switches to a paired same-station 1-hour `O3` reading with `is_stale=false`, `coverage_verified=true`, and window compatibility preferring explicit `[window_start, window_end]` metadata over the fallback `[T-8h, T+1h]` engineering pairing assumption. Because Final Report Sections 3.3.4, Table 3.11, and 3.7 (`"a minimum of 16 hours' data is considered necessary for calculating subindex"`) do not conclusively exempt the 1-hour O₃ fallback from day-level coverage requirements, Aira retains `16–24` valid hours on the 1-hour fallback as an explicitly documented **conservative engineering safeguard**.
-- **Severe boundary convention & live-source limitations:**
-  - *Severe (`>BP_400`, e.g. `PM2.5 > 250`):* Published CPCB summary tables end Very Poor at `BP_400` (`250`, `430`, `400`, `748`, `34.0`, `1600`, `1800`, `3.5`) and list Severe as open-ended (`250+`, etc.), whereas `AQI-Calculator.xlsx` starts Band 6 at `251`/`431` with workbook-specific upper bounds and no `>500` cap. Aira treats `Cp <= BP_400` as Very Poor (`<=400`) and `Cp > BP_400` as Severe, retaining measured concentration and `category: "Severe"` (`exceeds_severe_threshold: true`) while withholding an unverified numeric score (`aqi: null`).
-  - *Live adapter limitation:* Single-timestamp `data.gov.in` (`pollutant_avg` + `last_update`) and OpenAQ `/latest` feeds do not expose hourly sample counts, averaging periods, or 1-hour O3 fallback series; accordingly, the live API reports `insufficient_data` rather than computing an unverified NAQI or substituting Open-Meteo forecasts.
+| Category | Variable | Purpose / Constraints |
+|---|---|---|
+| **Required Production** | `AIRA_ENV` | `"production"` enables fail-closed routing, PostgreSQL enforcement, cookie security, and disabled `/docs`. |
+| | `AIRA_DATABASE_URL` | PostgreSQL 16+ connection URI (Neon `?sslmode=require`; `postgresql://` normalized to `postgresql+psycopg://`). SQLite rejected in prod. |
+| | `AIRA_REDIS_URL` | Redis URL for distributed rate limiting & Ask Aira daily quotas. Unreachable Redis fails closed (`503`). |
+| | `AIRA_JWT_SECRET` | Random server secret (`>=32` chars). Unset/short omits `/auth`, `/household`, and `/impact` routes in production. |
+| | `AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED`, `AIRA_RATE_LIMIT_BACKEND` | Set `"true"` and `"redis"` in production (`"memory"` rejected in production). |
+| | `AIRA_CORS_ORIGINS` | Explicit HTTPS origins (or leave unset on Render single-origin deployments to bind validated `RENDER_EXTERNAL_URL`). `*` rejected. |
+| **Optional Provider Keys** | `DATA_GOV_IN_API_KEY` | Server-only API key for Indian CPCB feed via `data.gov.in` (unconfigured feed fails safely). |
+| | `OPENAQ_API_KEY` | Server-only API key for OpenAQ v3 fallback stations. |
+| **Optional Gemini AI** | `GEMINI_API_KEY` | Server-only Google Gemini API key (`x-goog-api-key`). Empty string triggers clean `deterministic_fallback`. |
+| | `AIRA_GEMINI_MODEL` | Default `"gemini-4-hydrogen"`. |
+| | `AIRA_GEMINI_PUBLIC_ACCESS_MODE` | `"disabled"` (default `503` in prod) or `"upstream_gateway_enforced"`. |
+| | `AIRA_ASSISTANT_GATEWAY_TOKEN` | Required (`>=16` chars) only if `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`. |
+| **Local Development** | `VITE_API_BASE_URL` | Local backend URL (`http://localhost:8000`); leave unset in single-origin production builds for relative `/api/v1/*` requests. |
+| | `VITE_AIRA_DATA_MODE` | `"live"` (default) or `"demo"` in non-production builds (`import.meta.env.PROD` enforces `"live"`). |
 
-#### Phase 4 Personalized Decision Engine
-- `POST /api/v1/recommendations` — Accepts a target location (`location` or `latitude`+`longitude`) and optional `household` context (practical capabilities, non-diagnostic sensitivity preferences, commute mode, budget tier, room-level indoor observations, and category exclusions; sent via POST body rather than query parameters to keep household context out of URL logs).
-- **Pure deterministic engine (`engine_version: phase4-v1.0.0`, `rule_catalogue_version: 2026.04.1`):** Evaluates verified Indian NAQI, fresh ground-station readings, Open-Meteo forecast/weather signals, and voluntary household inputs with no LLM calls or database persistence.
-- **Safety & transparency:** Separates `exposure_protection` from `emissions_reduction`, preserves `unknown` (`None`) vs. explicitly `false` household fields, distinguishes `forecast_bundle_freshness_status` from `forecast_pollutant_freshness_status` with stale-bundle precedence (any stale bundle excludes all contained forecast pollutants even if individual flags are `false`), enforces finite non-negative values and `is_stale=false` on both current and hourly forecast pollutants, validates user-provided indoor observations by timestamp age (`60`-minute conservative max age and `5`-minute future clock-skew allowance relative to `evaluated_at`, treating `is_stale=true` as an extra exclusion signal rather than trusting `is_stale=false`), detects measured vs. forecast and indoor vs. outdoor conflicts, resolves mutually exclusive rules deterministically via priority tiers (`critical`/`high`/`medium`/`low`), qualitative confidence (`high`/`medium`/`low`), and lexicographic rule ID tie-breaking, and logs suppressed rules.
+> **Secret-Handling Rule:** Never place `AIRA_JWT_SECRET`, `GEMINI_API_KEY`, `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `AIRA_DATABASE_URL`, `AIRA_REDIS_URL`, or `AIRA_ASSISTANT_GATEWAY_TOKEN` in `src/` or any `VITE_*` variable—Vite inlines all `VITE_*` values into client browser bundles.
 
-#### Phase 5 Household Data & Persistence
-- `POST/GET /api/v1/household/profiles`, `GET/PATCH/DELETE /api/v1/household/profiles/{household_id}`, member sub-endpoints (`POST/DELETE .../members`), and indoor observation sub-endpoints (`POST/GET/DELETE .../indoor-observations`).
-- **SQLite / SQLAlchemy persistence (`schema_migrations` version `2026.05.1`):** Stores minimized household profiles, non-clinical member sensitivity roles, and room-level indoor observations with foreign-key `ON DELETE CASCADE`, `UTCDateTime` normalization, tri-state `NULL`/`False`/`True` capability preservation, `extra="forbid"` rejection of medical diagnoses, and `to_decision_engine_household()` adapting persisted records cleanly into Phase 4 without adding DB coupling to the decision engine.
-- **Privacy & access-control boundary (fail-closed in production):** Sensitive household fields, member names, and room observations are excluded from HTTP query strings and application logs. In `production` (`AIRA_ENV="production"`), unauthenticated household CRUD endpoints are **disabled and omitted from routing** (`404`/`503`), and setting `AIRA_ENABLE_UNAUTHENTICATED_HOUSEHOLD_API=true` fails startup validation—because public production deployment requires a full authenticated ownership layer before household profiles can be exposed.
+Full variable reference: [docs/release_readiness.md](docs/release_readiness.md#2-environment-variables--secret-handling).
 
-#### Phase 6 Gemini AI Integration
-- `POST /api/v1/assistant/ask` — Server-side conversational explanation endpoint backed by Google Gemini Interactions API v1 (`POST https://generativelanguage.googleapis.com/v1/interactions`, default `model: "gemini-4-hydrogen"`, `store: false`, `response_format: {"type": "text", "mime_type": "application/json", "schema": ...}`, `x-goog-api-key` header configured via `GEMINI_API_KEY`).
-- **Strict safety & DB separation:** Accepts location + optional sanitized `household_summary`/`household_context` without querying Phase 5 DB tables directly. Phase 3 Indian NAQI and Phase 4 deterministic recommendations remain authoritative; Gemini only explains verified context and cannot invent readings, override safety/rankings, prescribe medical advice, or claim individual habits lower neighborhood ambient AQI.
-- **Production cost-abuse protection & remaining deployment requirements:** In `production` (`AIRA_ENV="production"`), `AIRA_GEMINI_PUBLIC_ACCESS_MODE` defaults to `"disabled"` so anonymous `/api/v1/assistant/ask` requests fail closed (`503`) with zero live Gemini spend. Public production deployment still requires an authenticated user-session layer and distributed API gateway/edge rate limiting & spend quotas in front of the service (when `AIRA_GEMINI_PUBLIC_ACCESS_MODE="upstream_gateway_enforced"`, `AIRA_ASSISTANT_GATEWAY_TOKEN` >=16 chars must be configured and verified via `X-Aira-Gateway-Token`). Aira intentionally does not substitute an in-memory single-process rate limiter as production protection.
-- **Guardrails & deterministic fallback:** Delimits untrusted `query`/`history` against prompt injection, scrubs sensitive inputs and API keys from logs, validates structured JSON outputs with Pydantic + anti-hallucination checks, and automatically falls back (`mode: "deterministic_fallback"`) when `GEMINI_API_KEY` is missing or the provider times out, rate-limits, errors, or fails validation.
+---
 
-#### Phase 7 Impact Tracking
-- `POST /api/v1/impact/events`, `GET /api/v1/impact/receipts?period=today|week|all&tz=...`, `GET /api/v1/impact/rhythm?days=7&tz=...`, and `DELETE /api/v1/impact/events/{event_id}` — Persists and aggregates explicitly confirmed household clean-air actions (`schema_migrations` version `2026.07.1`, additive alongside `2026.05.1`; full contract in [backend/docs/phase7_impact_api_contract.md](backend/docs/phase7_impact_api_contract.md)).
-- **Methodological & evidence safeguards (`method_version: phase7-v1.0.0`):** Requires literal `confirmed_completed: true` with strict `extra="forbid"` allowlisted inputs, optional idempotency key deduplication (`409` on altered replay), valid IANA timezone day/week bucketing, and zero LLM involvement. Strictly separates `exposure_protection` actions (`indoor_source_control`, `clean_window_shift`, `mask_or_route_protection`) from `emissions_reduction` actions (`commute_mode_shift`, `idling_avoidance`) and never combines them into a single synthetic score or claims personal PM2.5 dose reductions or neighborhood AQI improvements.
-- **Verified Indian GHG Program factors & unquantified honesty:** Quantifies replaced motor trips (`walk`, `cycle` at `0.0 kg CO₂/km`; `suburban_rail` at `0.007976 kg CO₂/pax-km` from WRI India / CII / TERI *India Specific Rail Transport Emission Factors v1.0*) against WRI India *India Specific Road Transport Emission Factors v1.0 (2015)* vehicle factors (`kg CO₂/km`, tailpipe CO₂ boundary only). Explicitly rejects unverified mock defaults (`0.19` and `0.04 kg CO₂e/km`) and records `metro_mrts`, `bus_city`, `carpool`, `idling_avoidance`, and missing-distance/vehicle shifts as confirmed **`unquantified`** receipts (`avoided_emissions_kg_co2: null`).
-- **Production access boundary (fail-closed):** Follows Phase 5's unauthenticated ownership policy—omitted from production routing (`404`), blocked at router level (`503 impact_disabled_in_production`), and startup-rejected if `AIRA_ENABLE_UNAUTHENTICATED_IMPACT_API=true` in `production`.
+## Deployment
 
-#### Phase 8 Frontend / Backend Integration & Phase 9 Hardening
-- **Typed API client & strict `live` vs `demo` separation:** Integrates React screens with `/api/v1/environmental/snapshot`, `/api/v1/air-quality/interpretation`, `/api/v1/recommendations`, `/api/v1/household/*`, `/api/v1/assistant/ask`, and the frozen `/api/v1/impact/*` contract via `VITE_API_BASE_URL` (default `http://localhost:8000`) and a clean `Live` / `Demo` switcher (`VITE_AIRA_DATA_MODE` / UI toggle).
-- **Zero silent mock fallbacks & provenance fidelity:** In `live` mode, network errors, `insufficient_data` Indian CPCB NAQI states, `stale` feeds, and `production`-disabled (`404`/`503`) endpoints surface explicit UI states instead of silently falling back to sample figures. Open-Meteo forecasts (`is_indian_naqi: false`), raw ground pollutants, tri-state `true`/`false`/`null` household settings, `gemini_grounded` vs `deterministic_fallback` assistant responses, and simulated demo-only surfaces (routine comparison templates, simulated sensor nodes, and community circle stats) remain clearly distinguished, with zero secrets exposed in browser bundles.
-- **Hardening & concurrency safety (Phase 9):** `assistant.py` fails closed (`503 assistant_disabled_in_production`) whenever `app.state.settings` is missing or `env` is outside `("development", "test")`; `AiraContext` guards live fetches with monotonic request sequence counters invalidated on `dataMode` switches and auth user changes; `readStorageSafe()` validates `localStorage` JSON shapes before hydration.
+Aira uses a single-origin Blueprint in [render.yaml](render.yaml) designed to run on zero-cost tiers without a custom domain:
 
-#### Production Foundation (Stage 1A + Stage 1B)
-- **Stage 1A (Infrastructure Foundation):** PostgreSQL 16+ compatibility (`confirmed_completed IS TRUE`, connection pool tuning `pool_size=10`, `max_overflow=20`, `pool_recycle=1800`), Alembic revisions (`backend/alembic/versions/20260507_0001` baseline), `production` lifespan skipping `create_all()`, `RedisRateLimiter` (`AIRA_REDIS_URL`) with production rejection of memory rate limiting, `docker-compose.yml` + `backend/Dockerfile`, and 5-job GitHub Actions CI (`PostgreSQL 16 + Redis 7`, `SQLite`, `Frontend`, `Dependency & Secret Audits`, and `Mandatory Chrome Browser E2E`).
-- **Stage 1B (Authentication & Per-User Ownership):** `/api/v1/auth/*` endpoints with Argon2id hashing (`pwdlib`), short-lived HS256 `Bearer` access tokens (`PyJWT`, held strictly in frontend memory) + rotating SHA-256 `HttpOnly` refresh cookies (`family_id` reuse revocation) + double-submit `X-CSRF-Token` / `Origin` checks, account lockout, brute-force rate limiting, Alembic revision `20261128_0002` (`users`, `auth_sessions`, `auth_verification_tokens`, `owner_user_id` scoping with non-disclosing `404` on cross-owner access and quarantined `owner_user_id=NULL` legacy rows), per-user Ask Aira minute/daily quotas (`429`), and frontend `AuthContext` + `AuthAccountPanel` integration.
+| Component | Configuration in `render.yaml` / External Setup |
+|---|---|
+| **Render Free Web Service (`aira-web`)** | Python `3.12.7` + Node `22` runtime. Runs `npm ci && npm run build && pip install -r backend/requirements.txt`, executes `cd backend && alembic upgrade head` before `uvicorn app.main:app --workers 1 --proxy-headers --forwarded-allow-ips="127.0.0.1"`, and serves both the built `dist/` React SPA and FastAPI `/api/v1/*` from one `*.onrender.com` origin. |
+| **Render Free Key Value (`aira-redis`)** | Wired automatically via `AIRA_REDIS_URL` (`noeviction`, private access only) for distributed auth/API rate limiting and quotas. |
+| **Neon Free PostgreSQL** | External TLS database configured manually via `AIRA_DATABASE_URL` (`?sslmode=require`), serialized at startup via `pg_advisory_xact_lock`. |
 
-## Implemented Screens
+**Why single-origin?** `onrender.com` sits on the Public Suffix List, preventing cross-subdomain cookie sharing across separate Render services when third-party cookies are restricted. Serving `dist/` and `/api/v1/*` on the same hostname keeps both `aira_refresh_token` (`HttpOnly; Secure; SameSite=Lax`) and `aira_csrf_token` strictly host-only without requiring a custom domain.
 
-- **Today (`today`)** — Household air briefing, station switcher, AQI/PM2.5 forecast chart, priority recommendations, family member cards, Ask Aira quick entry, and printable/downloadable family report.
-- **Onboarding (`onboarding`)** — 4-step household setup wizard (Location, Household & Sensitivities, Daily Routine, Equipment & Budget) persisted to local storage and synced to `/api/v1/household/profiles` in Live mode.
-- **Routine Radar (`routine-radar`)** — 24-hour trajectory chart, Original vs. Suggested routine comparison, cleanest outdoor windows, practical swaps, and trade-offs explainer.
-- **Indoor Air Coach (`indoor-air-coach`)** — Multi-room zone cards distinguishing `Measured`, `Estimated`, and `Unavailable` nodes, persisted room-reading logger, 24-hour indoor/outdoor chart, botanical realism card, priority actions, and Free / Low-cost / Equipment-based habits.
-- **Impact Receipts (`impact-receipts`)** — Weekly rhythm visualization, confirmed-action logger (`impactForm.ts`), filterable action receipts with expandable calculation assumptions and WRI India factor provenance, and environmental transparency notes.
-- **Neighbourhood Circle (`neighbourhood-circle`)** — Demo/simulation-only aggregate collective goals, community clean-air challenges, and micro-action pledges.
-- **Ask Aira (`ask-aira`)** — Conversational guidance stream with embedded action cards, suggested prompts, live indoor/outdoor context, and error recovery.
-- **Profile & Settings (`settings-profile`)** — Household member and schedule management, tri-state capability toggles, location preferences, notification controls, data source sync status, privacy toggles, and onboarding re-entry.
+**Free-tier limitations:** Render Free Web Services sleep after 15 minutes of inactivity (causing cold-start latency), Render Free Key Value is subject to provider availability and does not persist active windows across service restarts (failing closed if unreachable), and free-tier databases/caches do not provide managed production HA, multi-AZ failover, or guaranteed SLA/PITR SLAs. See [docs/release_readiness.md](docs/release_readiness.md#5-zero-cost-render--neon-deployment-architecture-renderyaml).
 
-## Architecture & Service Layer
+---
 
-All data access and conversational AI calls go through typed service abstractions in `src/services/airaService.ts` (`airQualityService`, `routineService`, `indoorCoachService`, `impactService`, `communityService`, `householdService`, `assistantService`), backed in `live` mode by `src/services/apiClient.ts`, `src/services/adapters.ts`, `src/services/impactForm.ts`, and `src/context/AiraContext.tsx` against FastAPI `/api/v1/*` endpoints without storing secrets in frontend code.
+## Project Status & Limitations
 
-## Demo Data & Transparency Notes
+- **Implemented & Verified:** Stage 1A infrastructure, Stage 1B Argon2id authentication + rotating refresh cookies + CSRF + per-user ownership isolation, Phase 2–7 core environmental/NAQI/decision/impact pipelines, single-origin Render Blueprint, and responsive layout across desktop, tablet, and mobile viewports.
+- **Live Demo Context:** [aira-web-cf9b.onrender.com](https://aira-web-cf9b.onrender.com) is usable today as a working engineering project and portfolio demonstration.
+- **Known Limitations:**
+  - **No live transactional email delivery:** `MetadataOnlyEmailProvider` logs metadata only without sending real verification or password-reset emails (`AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES` remains `false`).
+  - **Single-timestamp external feeds:** When configured live providers return single-timestamp snapshots without verified 16-hour capture history, Indian NAQI accurately reports `insufficient_data`.
+  - **Simulation-only surfaces:** `Neighbourhood Circle`, preset comparison schedules in `Routine Radar`, and simulated room sensor nodes/actions remain demonstration UI features.
+  - **Not commercial-launch ready:** Commercial data-provider licensing (Open-Meteo Commercial API, OpenAQ `commercialUseAllowed`, GODL-India attribution workflow), automated data-retention purging, formal privacy policy/legal review (DPDP/GDPR), secret rotation drills, and edge mTLS visitor-IP throttling remain prerequisite work.
 
-- Station readings, hourly forecasts, indoor telemetry, and community metrics in **Demo Mode** use demonstration sample data clearly labeled as `Sample` or `Demo`.
-- Unsupported backend capabilities (preset `RoutineRadarPage` schedule comparison templates, simulated room hardware nodes / Pair / Boost in `IndoorAirCoachPage` & `TodayPage`, and `NeighbourhoodCirclePage` counts/pledges) remain explicitly marked as demonstration/simulation data even when **Live Mode** is active.
-- Live Impact Receipts expose confirmed-action formulas, Indian GHG Program emission-factor provenance, and explicit `unquantified` states (rejecting illustrative mock defaults such as `0.19`/`0.04 kg CO₂e/km`).
-- Individual habits protect indoor breathing zones and support sustainable routines; they do not directly lower neighborhood-wide AQI readings.
+---
+
+## Documentation
+
+| Document | Scope |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | End-to-end frontend/backend system design, service layers, CPCB vs. forecast separation, and Gemini guardrails |
+| [docs/api_reference.md](docs/api_reference.md) | Complete `/api/v1/*` endpoint specifications, auth/CSRF headers, request/response schemas, and error codes |
+| [docs/database_migrations.md](docs/database_migrations.md) | PostgreSQL 16+ vs. SQLite configuration, Alembic revision history, startup advisory locking, and legacy quarantine policy |
+| [docs/release_readiness.md](docs/release_readiness.md) | Production fail-closed checklist, full environment variable table, Render Blueprint topology, and < 10 MB repo budget |
+| [backend/docs/phase7_impact_api_contract.md](backend/docs/phase7_impact_api_contract.md) | Frozen Phase 7 (`phase7-v1`) Impact Tracking contract and WRI India emission-factor methodology |
+
+---
+
+## Roadmap
+
+Outstanding workstreams required after Stage 1A/1B:
+
+- **Transactional Email & Account Lifecycle:** Integrate a real email provider adapter (SES/Postmark/Resend/SMTP) with verified-email write enforcement (`AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES=true`) and scheduled cleanup of expired sessions/tokens.
+- **Environmental Data Reliability (Workstream 2):** Implement multi-provider historical 16h/24h averaging pipelines to satisfy verified CPCB NAQI coverage cleanly alongside commercial provider licensing (`Open-Meteo`, `OpenAQ`).
+- **Privacy-Preserving Community Features (Workstream 3):** Replace simulation data in `Neighbourhood Circle` with real anonymized neighborhood opt-in aggregates.
+- **Hardware Sensor Integration (Workstream 4):** Connect authentic residential monitor telemetry for `Indoor Air Coach` room observations.
+- **Commercial Production Operations (Workstream 5):** Add managed DB PITR backups, automated secret rotation, authenticated edge visitor-IP throttling, observability alerting, and formal legal/privacy compliance.
+
+---
+
+## Contributing, Security & License
+
+- **Contributing:** Keep changes well-scoped, ensure `pytest`, `npm run lint`, `tsx --test src/services/__tests__/*.test.ts`, and `npm run build` pass cleanly, never commit `.env` files, local databases, build artifacts, or secrets, and preserve the repository's strict `< 10,000,000` byte tracked-file limit (`git ls-files`).
+- **Security Reporting:** Do not open public GitHub issues for authentication, CSRF, IDOR, secret leakage, or injection vulnerabilities. Report security findings privately to the repository maintainer (`@abhineet-26`).
+- **License:** No `LICENSE` file is currently present in this repository. All rights remain reserved by the repository owner unless an explicit license is added.
