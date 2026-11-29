@@ -2,7 +2,7 @@ from logging.config import fileConfig
 import os
 
 from alembic import context
-from sqlalchemy import engine_from_config, event, pool
+from sqlalchemy import engine_from_config, event, pool, text
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
@@ -80,6 +80,10 @@ def run_migrations_online() -> None:
         )
 
         with context.begin_transaction():
+            if parsed.drivername.startswith("postgresql"):
+                # Transaction-scoped advisory lock works safely across direct & PgBouncer pooler
+                # connections so concurrent or repeated startup migrations serialize cleanly.
+                connection.execute(text("SELECT pg_advisory_xact_lock(748392014512345)"))
             context.run_migrations()
 
 

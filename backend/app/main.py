@@ -1,12 +1,14 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 import re
 import time
 import uuid
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 import httpx2
 
 from app.api.v1.router import build_api_v1_router
@@ -24,6 +26,28 @@ from app.services.email import InMemoryEmailProvider, MetadataOnlyEmailProvider
 from app.services.environmental import EnvironmentalDataService
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_STATIC_ASSET_SUFFIXES = frozenset(
+    {
+        ".js",
+        ".mjs",
+        ".css",
+        ".map",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".gif",
+        ".svg",
+        ".ico",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".json",
+        ".txt",
+        ".xml",
+    }
+)
 logger = logging.getLogger("aira.http")
 
 
@@ -166,6 +190,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         expose_headers=["X-Request-ID"],
     )
 
+    dist_root = (
+        Path(resolved_settings.frontend_dist_dir).expanduser().resolve()
+        if resolved_settings.frontend_dist_dir
+        else (_REPO_ROOT / "dist").resolve()
+    )
+
+    def _resolve_spa_response(request: Request) -> Response | None:
+        if request.method not in ("GET", "HEAD"):
+            return None
+        cleaned = request.url.path.strip("/")
+        if cleaned == "api" or cleaned.startswith("api/"):
+            return None
+        if cleaned in ("docs", "redoc", "openapi.json") or cleaned.startswith(("docs/", "redoc/")):
+            return None
+
+        index_html = dist_root / "index.html"
+        if not dist_root.is_dir() or not index_html.is_file():
+            return None
+
+        if cleaned:
+            candidate = (dist_root / cleaned).resolve()
+            if not candidate.is_relative_to(dist_root):
+                return None
+            if candidate.is_file():
+                cache_header = (
+                    "public, max-age=31536000, immutable"
+                    if cleaned.startswith("assets/")
+                    else "no-cache"
+                )
+                return FileResponse(candidate, headers={"Cache-Control": cache_header})
+            if (
+                cleaned.startswith(("assets/", "src/assets/"))
+                or Path(cleaned).suffix.lower() in _STATIC_ASSET_SUFFIXES
+            ):
+                return None
+
+        return FileResponse(index_html, headers={"Cache-Control": "no-cache"})
+
     @application.middleware("http")
     async def request_context_middleware(
         request: Request,
@@ -177,6 +239,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         start = time.perf_counter()
         try:
             response = await call_next(request)
+            if response.status_code == 404 and request.scope.get("route") is None:
+                spa_response = _resolve_spa_response(request)
+                if spa_response is not None:
+                    response = spa_response
         finally:
             request_id_ctx.reset(token)
 

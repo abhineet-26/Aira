@@ -92,11 +92,21 @@ export function isProductionDemoDisabled(
   return isProd && !allowDemo;
 }
 
-export function resolveApiBaseUrl(override?: string): string {
-  const env = readViteEnv();
-  const raw = (override ?? env.VITE_API_BASE_URL ?? DEFAULT_API_BASE_URL).trim();
-  const cleaned = raw.replace(/\/+$/, '');
-  return cleaned || DEFAULT_API_BASE_URL;
+export function resolveApiBaseUrl(
+  override?: string,
+  envOverride?: Record<string, string | boolean | undefined>
+): string {
+  const env = envOverride ?? readViteEnv();
+  if (override !== undefined) {
+    return override.trim().replace(/\/+$/, '');
+  }
+  const configured = env.VITE_API_BASE_URL;
+  if (configured !== undefined) {
+    return String(configured).trim().replace(/\/+$/, '');
+  }
+  const isProd =
+    env.PROD === true || String(env.PROD ?? '').toLowerCase() === 'true';
+  return isProd ? '' : DEFAULT_API_BASE_URL;
 }
 
 export function resolveInitialDataMode(

@@ -7,7 +7,7 @@ A calm, botanical-minimalist web companion that helps households interpret local
 ## Documentation Map
 
 - [docs/architecture.md](docs/architecture.md) — End-to-end frontend/backend architecture, Stage 1A/1B auth & ownership boundaries, caching, migrations, Phase 2–7 engines, and demo-only boundaries.
-- [docs/database_migrations.md](docs/database_migrations.md) — Alembic migration workflow, Render `preDeployCommand` execution, PostgreSQL 16+ vs. SQLite compatibility, and legacy unowned-row quarantine policy.
+- [docs/database_migrations.md](docs/database_migrations.md) — Alembic migration workflow, safe startup migration serialization (`pg_advisory_xact_lock`), PostgreSQL 16+ vs. SQLite compatibility, and legacy unowned-row quarantine policy.
 - [docs/api_reference.md](docs/api_reference.md) — Complete `/api/v1/*` endpoint reference (including `/api/v1/auth/*`), schemas, error envelopes, and production fail-closed behavior.
 - [docs/release_readiness.md](docs/release_readiness.md) — Environment variables, secret-handling rules, Render Blueprint deployment guide ([render.yaml](render.yaml)), Stage 1B security test matrix, commercial safeguards, and < 10 MB repository budget policy.
 - [backend/docs/phase7_impact_api_contract.md](backend/docs/phase7_impact_api_contract.md) — Frozen Phase 7 (`phase7-v1`) Impact Tracking API contract and emission-factor tables.

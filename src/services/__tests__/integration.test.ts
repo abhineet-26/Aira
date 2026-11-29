@@ -298,10 +298,35 @@ function makeSampleHousehold(): BackendHouseholdProfileResponse {
   };
 }
 
-test('resolveApiBaseUrl trims trailing slashes and defaults cleanly', () => {
+test('resolveApiBaseUrl trims trailing slashes, defaults cleanly, and uses relative paths in production', async () => {
   assert.equal(resolveApiBaseUrl(), 'http://localhost:8000');
   assert.equal(resolveApiBaseUrl('https://api.aira.example///'), 'https://api.aira.example');
+  assert.equal(resolveApiBaseUrl(''), '');
+  assert.equal(resolveApiBaseUrl(undefined, { PROD: true }), '');
+  assert.equal(
+    resolveApiBaseUrl(undefined, { PROD: true, VITE_API_BASE_URL: '' }),
+    ''
+  );
+  assert.equal(
+    resolveApiBaseUrl(undefined, {
+      PROD: true,
+      VITE_API_BASE_URL: 'https://api.aira.example///',
+    }),
+    'https://api.aira.example'
+  );
   assert.equal(resolveInitialDataMode(), 'live');
+
+  const requestedUrls: string[] = [];
+  const client = createApiClient({
+    baseUrl: '',
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      requestedUrls.push(String(input));
+      return makeJsonResponse(makeSampleSnapshot());
+    }) as typeof fetch,
+  });
+  await client.getEnvironmentalSnapshot({ location: 'Bengaluru' });
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(requestedUrls[0].startsWith('/api/v1/environmental/snapshot?'), true);
 });
 
 test('apiClient calls live endpoints and surfaces honest errors without silent fallback', async () => {

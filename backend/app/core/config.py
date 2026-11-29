@@ -40,6 +40,29 @@ def _parse_string_list(value: object, *, field_name: str) -> list[str]:
     raise ValueError(f"{field_name} must be a comma-separated string or list")
 
 
+def _validate_production_https_origin(origin: str, *, field_name: str) -> tuple[str, str]:
+    """Validate that a production origin is explicit HTTPS non-localhost without path/query."""
+    cleaned = origin.strip().rstrip("/")
+    parsed = urlsplit(cleaned)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or not parsed.netloc
+        or not host
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+        or host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+        or host.endswith(".local")
+        or host.endswith(".localhost")
+    ):
+        raise ValueError(
+            f"Production {field_name} entry '{origin}' must be an explicit HTTPS "
+            "non-localhost origin without path or query."
+        )
+    return cleaned, host
+
+
 def _validate_cookie_domain(value: str | None, *, field_name: str) -> str | None:
     if value is None:
         return None
@@ -86,6 +109,10 @@ class Settings(BaseSettings):
         ]
     )
     cors_allow_credentials: bool = True
+    render_external_url: str | None = Field(
+        default=None, validation_alias="RENDER_EXTERNAL_URL"
+    )
+    frontend_dist_dir: str | None = None
 
     database_url: str = "sqlite:///./data/aira.db"
     redis_url: str | None = None
@@ -262,31 +289,32 @@ class Settings(BaseSettings):
                     "AIRA_ENV='production' requires a PostgreSQL AIRA_DATABASE_URL; "
                     "SQLite and ephemeral local databases are prohibited in production."
                 )
-            if "cors_origins" not in self.model_fields_set or not self.cors_origins:
+            if "cors_origins" in self.model_fields_set:
+                if not self.cors_origins:
+                    raise ValueError(
+                        "AIRA_CORS_ORIGINS must be explicitly configured with HTTPS frontend "
+                        "origin(s) in production; localhost defaults are disallowed."
+                    )
+                validated_origins: list[str] = []
+                parsed_hosts: list[str] = []
+                for origin in self.cors_origins:
+                    cleaned_origin, host = _validate_production_https_origin(
+                        origin, field_name="AIRA_CORS_ORIGINS"
+                    )
+                    validated_origins.append(cleaned_origin)
+                    parsed_hosts.append(host)
+                self.cors_origins = validated_origins
+            elif self.render_external_url and self.render_external_url.strip():
+                cleaned_origin, host = _validate_production_https_origin(
+                    self.render_external_url, field_name="RENDER_EXTERNAL_URL"
+                )
+                self.cors_origins = [cleaned_origin]
+                parsed_hosts = [host]
+            else:
                 raise ValueError(
                     "AIRA_CORS_ORIGINS must be explicitly configured with HTTPS frontend "
                     "origin(s) in production; localhost defaults are disallowed."
                 )
-            parsed_hosts: list[str] = []
-            for origin in self.cors_origins:
-                parsed = urlsplit(origin)
-                host = (parsed.hostname or "").lower()
-                if (
-                    parsed.scheme != "https"
-                    or not parsed.netloc
-                    or not host
-                    or parsed.path not in ("", "/")
-                    or parsed.query
-                    or parsed.fragment
-                    or host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
-                    or host.endswith(".local")
-                    or host.endswith(".localhost")
-                ):
-                    raise ValueError(
-                        f"Production AIRA_CORS_ORIGINS entry '{origin}' must be an explicit HTTPS "
-                        "non-localhost origin without path or query."
-                    )
-                parsed_hosts.append(host)
             if self.auth_csrf_cookie_domain is not None:
                 csrf_domain = self.auth_csrf_cookie_domain
                 if not all(

@@ -1,62 +1,51 @@
-# Render Blueprint specification for commercial deployment of Aira.
-# See docs/release_readiness.md before syncing to production.
+# Render Blueprint specification for zero-cost single-origin deployment of Aira.
+# Architecture:
+#   - 1x Render Free Web Service (`aira-web`, Python runtime) building & serving BOTH
+#     the Vite/React SPA (`dist/`) and FastAPI backend (`/api/v1/*`) on the same
+#     Render-assigned `https://<service>.onrender.com` origin.
+#   - External Neon Free PostgreSQL via manual `AIRA_DATABASE_URL` (`sync: false`).
+#   - 1x Render Free Key Value (`aira-redis`) wired via `fromService` to `AIRA_REDIS_URL`.
 #
-# Supported browser-sound authentication topology on Render:
-#   Because *.onrender.com sits on the Public Suffix List (where browsers restrict
-#   cross-site cookies and cross-origin JS cannot read host-only CSRF cookies):
-#   - Option 1 (Recommended): Bind custom subdomains under a single apex domain:
-#       Frontend Static Site -> https://app.<your-domain>
-#       Backend Web Service  -> https://api.<your-domain>
-#     Then set AIRA_CORS_ORIGINS="https://app.<your-domain>",
-#     AIRA_AUTH_CSRF_COOKIE_DOMAIN="<your-domain>" (keeps HttpOnly refresh cookie
-#     host-only on api.<your-domain> while sharing only the CSRF cookie with app.<your-domain>),
-#     and VITE_API_BASE_URL="https://api.<your-domain>".
-#   - Option 2: Terminate both behind a single custom same-origin reverse proxy
-#     (https://app.<your-domain>/api/* -> aira-api) and leave AIRA_AUTH_CSRF_COOKIE_DOMAIN empty.
-#   Both options use first-party SameSite=Lax; Secure cookies that work with third-party cookies blocked.
-
-databases:
-  - name: aira-postgres
-    databaseName: aira
-    user: aira_user
-    postgresMajorVersion: "16"
-    plan: basic-256mb
-    region: singapore
-    ipAllowList: []
+# Same-origin `*.onrender.com` authentication works with third-party cookies blocked:
+#   - Frontend issues relative `/api/v1/*` requests to the exact same origin.
+#   - Both `AIRA_AUTH_COOKIE_DOMAIN` and `AIRA_AUTH_CSRF_COOKIE_DOMAIN` remain unset
+#     (host-only `HttpOnly` refresh cookie + host-only readable CSRF cookie on `Path=/`).
+#   - CORS binds strictly to Render's runtime-assigned `RENDER_EXTERNAL_URL` (HTTPS
+#     non-localhost validated at startup) without hardcoding an invented hostname.
 
 services:
   - type: keyvalue
     name: aira-redis
     region: singapore
-    plan: starter
+    plan: free
     maxmemoryPolicy: noeviction
     ipAllowList: []
 
   - type: web
-    name: aira-api
+    name: aira-web
     runtime: python
-    rootDir: backend
     region: singapore
-    plan: starter
-    buildCommand: pip install -r requirements.txt
-    preDeployCommand: alembic upgrade head
-    # Render shares regional private networks across workspace services without a
-    # documented ingress-only CIDR or cryptographic proxy signature; limit Uvicorn
-    # proxy trust to loopback (127.0.0.1) so sibling private services cannot spoof
-    # X-Forwarded-For, and rely on account-keyed Redis rate limits + lockouts.
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2 --proxy-headers --forwarded-allow-ips="127.0.0.1"
+    plan: free
+    buildCommand: npm ci && npm run build && pip install -r backend/requirements.txt
+    # Render Free Web Services do not support preDeployCommand; run idempotent Alembic
+    # migrations (serialized on PostgreSQL via pg_advisory_xact_lock) before Uvicorn.
+    # Use a single worker on Free tier, loopback proxy trust only, and account-keyed
+    # Redis rate limiting so shared Render ingress peers cannot cause cross-user throttling.
+    startCommand: cd backend && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips="127.0.0.1"
     healthCheckPath: /api/v1/ready
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
+      - key: NODE_VERSION
+        value: "22"
       - key: AIRA_ENV
         value: production
       - key: AIRA_LOG_LEVEL
         value: INFO
+      # Set manually in Render Dashboard to your Neon Free PostgreSQL connection string
+      # (with sslmode=require; postgresql:// is automatically normalized to postgresql+psycopg://).
       - key: AIRA_DATABASE_URL
-        fromDatabase:
-          name: aira-postgres
-          property: connectionString
+        sync: false
       - key: AIRA_REDIS_URL
         fromService:
           type: keyvalue
@@ -81,16 +70,10 @@ services:
         value: "true"
       - key: AIRA_AUTH_COOKIE_SAMESITE
         value: lax
-      # Set in Render Dashboard to apex domain (e.g. aira.example.com) for app.<domain> + api.<domain>,
-      # or leave empty when serving both frontend and /api/* behind a single same-origin proxy.
-      # Refresh tokens remain strictly host-only (HttpOnly) on the API origin.
-      - key: AIRA_AUTH_CSRF_COOKIE_DOMAIN
-        sync: false
       - key: AIRA_CORS_ALLOW_CREDENTIALS
         value: "true"
-      # Set in Render Dashboard to exact HTTPS frontend origin(s), e.g. https://app.aira.example.com.
-      - key: AIRA_CORS_ORIGINS
-        sync: false
+      - key: VITE_AIRA_DATA_MODE
+        value: live
       # Enable "true" only after wiring a real transactional EmailProvider adapter.
       - key: AIRA_REQUIRE_VERIFIED_EMAIL_FOR_WRITES
         value: "false"
@@ -104,24 +87,4 @@ services:
       - key: OPENAQ_API_KEY
         sync: false
       - key: GEMINI_API_KEY
-        sync: false
-
-  - type: web
-    name: aira-web
-    runtime: static
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    envVars:
-      - key: NODE_VERSION
-        value: "22"
-      - key: SKIP_INSTALL_DEPS
-        value: "true"
-      - key: VITE_AIRA_DATA_MODE
-        value: live
-      # Set in Render Dashboard to custom backend HTTPS URL (e.g. https://api.aira.example.com or same-origin URL).
-      - key: VITE_API_BASE_URL
         sync: false

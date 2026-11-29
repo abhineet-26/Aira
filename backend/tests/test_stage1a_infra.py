@@ -597,9 +597,32 @@ def test_production_enforces_postgresql_and_https_cors_unconditionally(tmp_path:
                 _env_file=None,
             )
 
-    # Production MUST explicitly set HTTPS non-localhost CORS origins (never silent localhost defaults)
+    # Production MUST explicitly set HTTPS non-localhost CORS origins OR a valid RENDER_EXTERNAL_URL
     with pytest.raises(ValidationError, match="AIRA_CORS_ORIGINS must be explicitly configured"):
         Settings(env="production", database_url=pg_url, _env_file=None)
+
+    # Exact Render-assigned URL satisfies production CORS without hardcoding a hostname
+    render_origin_settings = Settings(
+        env="production",
+        database_url=pg_url,
+        render_external_url="https://aira-web-test.onrender.com/",
+        _env_file=None,
+    )
+    assert render_origin_settings.cors_origins == ["https://aira-web-test.onrender.com"]
+
+    # Insecure or malformed RENDER_EXTERNAL_URL is strictly rejected
+    for bad_render_url in (
+        "http://aira-web-test.onrender.com",
+        "https://localhost:8000",
+        "https://aira-web-test.onrender.com/subpath",
+    ):
+        with pytest.raises(ValidationError, match="RENDER_EXTERNAL_URL"):
+            Settings(
+                env="production",
+                database_url=pg_url,
+                render_external_url=bad_render_url,
+                _env_file=None,
+            )
 
     for bad_origin in (
         [],
@@ -799,73 +822,147 @@ def test_integrated_uvicorn_proxy_middleware_and_rate_limit_architecture(tmp_pat
 
 
 def test_render_blueprint_schema_and_proxy_topology() -> None:
-    """Validate structured YAML schema, service cross-references, loopback proxy, and cookie config."""
+    """Validate zero-cost 2-service Render Blueprint schema, Neon DB config, loopback proxy, and host-only cookies."""
     raw = (_BACKEND_ROOT.parent / "render.yaml").read_text(encoding="utf-8")
     spec = _parse_yaml_subset(raw)
-    assert set(spec.keys()) == {"databases", "services"}
+    assert set(spec.keys()) == {"services"}
+    assert "databases" not in spec  # Neon Free PostgreSQL replaces paid Render Postgres
 
-    databases = spec["databases"]
     services = spec["services"]
-    assert isinstance(databases, list) and len(databases) == 1
-    assert isinstance(services, list) and len(services) == 3
-
-    db = databases[0]
-    assert isinstance(db, dict)
-    assert db["name"] == "aira-postgres"
-    assert db["postgresMajorVersion"] == "16"
-    assert db["plan"] != "free"
-    assert db["ipAllowList"] == []
+    assert isinstance(services, list) and len(services) == 2
 
     svc_by_name = {s["name"]: s for s in services if isinstance(s, dict)}
-    assert set(svc_by_name.keys()) == {"aira-redis", "aira-api", "aira-web"}
+    assert set(svc_by_name.keys()) == {"aira-redis", "aira-web"}
 
     redis_svc = svc_by_name["aira-redis"]
     assert redis_svc["type"] == "keyvalue"
-    assert redis_svc["plan"] != "free"
+    assert redis_svc["plan"] == "free"
     assert redis_svc["ipAllowList"] == []
-    assert redis_svc["region"] == db["region"]
 
-    api_svc = svc_by_name["aira-api"]
-    assert api_svc["type"] == "web"
-    assert api_svc["runtime"] == "python"
-    assert api_svc["rootDir"] == "backend"
-    assert api_svc["plan"] != "free"
-    assert api_svc["region"] == db["region"]
-    assert api_svc["buildCommand"] == "pip install -r requirements.txt"
-    assert api_svc["preDeployCommand"] == "alembic upgrade head"
-    assert api_svc["healthCheckPath"] == "/api/v1/ready"
-    start_cmd = str(api_svc["startCommand"])
-    assert "uvicorn app.main:app --host 0.0.0.0 --port $PORT" in start_cmd
+    web_svc = svc_by_name["aira-web"]
+    assert web_svc["type"] == "web"
+    assert web_svc["runtime"] == "python"
+    assert web_svc["plan"] == "free"
+    assert web_svc["region"] == redis_svc["region"]
+    assert "rootDir" not in web_svc
+    assert "preDeployCommand" not in web_svc  # Unavailable on Render Free Web Services
+    assert (
+        web_svc["buildCommand"]
+        == "npm ci && npm run build && pip install -r backend/requirements.txt"
+    )
+    assert web_svc["healthCheckPath"] == "/api/v1/ready"
+    start_cmd = str(web_svc["startCommand"])
+    assert "alembic upgrade head && uvicorn app.main:app" in start_cmd
+    assert "--host 0.0.0.0 --port $PORT" in start_cmd
+    assert "--workers 1" in start_cmd
     assert '--forwarded-allow-ips="127.0.0.1"' in start_cmd
     assert "10.0.0.0/8" not in start_cmd
     assert "100.64.0.0/10" not in start_cmd
 
-    api_envs = {e["key"]: e for e in api_svc["envVars"] if isinstance(e, dict)}  # type: ignore[index]
-    assert api_envs["AIRA_ENV"]["value"] == "production"
-    assert api_envs["AIRA_DATABASE_URL"]["fromDatabase"] == {
-        "name": "aira-postgres",
-        "property": "connectionString",
-    }
-    assert api_envs["AIRA_REDIS_URL"]["fromService"] == {
+    web_envs = {e["key"]: e for e in web_svc["envVars"] if isinstance(e, dict)}  # type: ignore[index]
+    assert web_envs["AIRA_ENV"]["value"] == "production"
+    assert web_envs["NODE_VERSION"]["value"] == "22"
+    assert web_envs["AIRA_DATABASE_URL"].get("sync") is False
+    assert "fromDatabase" not in web_envs["AIRA_DATABASE_URL"]
+    assert web_envs["AIRA_REDIS_URL"]["fromService"] == {
         "type": "keyvalue",
         "name": "aira-redis",
         "property": "connectionString",
     }
-    assert api_envs["AIRA_TRUSTED_PROXY_CIDRS"]["value"] == "[]"
-    assert api_envs["AIRA_AUTH_COOKIE_SECURE"]["value"] == "true"
-    assert api_envs["AIRA_AUTH_COOKIE_SAMESITE"]["value"] == "lax"
-    assert "AIRA_AUTH_COOKIE_DOMAIN" not in api_envs  # Refresh cookie must stay host-only
-    assert api_envs["AIRA_AUTH_CSRF_COOKIE_DOMAIN"].get("sync") is False
-    assert api_envs["AIRA_CORS_ORIGINS"].get("sync") is False
-    assert api_envs["AIRA_GEMINI_PUBLIC_ACCESS_MODE"]["value"] == "disabled"
-    Settings(trusted_proxy_cidrs=api_envs["AIRA_TRUSTED_PROXY_CIDRS"]["value"], _env_file=None)
-
-    web_svc = svc_by_name["aira-web"]
-    assert web_svc["type"] == "web"
-    assert web_svc["runtime"] == "static"
-    assert web_svc["buildCommand"] == "npm ci && npm run build"
-    assert web_svc["staticPublishPath"] == "dist"
-    assert web_svc["routes"] == [{"type": "rewrite", "source": "/*", "destination": "/index.html"}]
-    web_envs = {e["key"]: e for e in web_svc["envVars"] if isinstance(e, dict)}  # type: ignore[index]
+    assert web_envs["AIRA_DISTRIBUTED_RATE_LIMIT_ENABLED"]["value"] == "true"
+    assert web_envs["AIRA_RATE_LIMIT_BACKEND"]["value"] == "redis"
+    assert web_envs["AIRA_TRUSTED_PROXY_CIDRS"]["value"] == "[]"
+    assert web_envs["AIRA_AUTH_COOKIE_SECURE"]["value"] == "true"
+    assert web_envs["AIRA_AUTH_COOKIE_SAMESITE"]["value"] == "lax"
+    # Same-origin cookies must stay strictly host-only
+    assert "AIRA_AUTH_COOKIE_DOMAIN" not in web_envs
+    assert "AIRA_AUTH_CSRF_COOKIE_DOMAIN" not in web_envs
+    # Do not hardcode invented hostnames; Render injects RENDER_EXTERNAL_URL dynamically
+    assert "AIRA_CORS_ORIGINS" not in web_envs
     assert web_envs["VITE_AIRA_DATA_MODE"]["value"] == "live"
-    assert web_envs["VITE_API_BASE_URL"].get("sync") is False
+    assert "VITE_API_BASE_URL" not in web_envs
+    assert web_envs["AIRA_GEMINI_PUBLIC_ACCESS_MODE"]["value"] == "disabled"
+    Settings(trusted_proxy_cidrs=web_envs["AIRA_TRUSTED_PROXY_CIDRS"]["value"], _env_file=None)
+
+
+def test_same_origin_frontend_serving_spa_fallback_and_api_boundaries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FastAPI serves built Vite dist/ and SPA fallback without swallowing /api/*, /docs, or traversal."""
+    dist_dir = tmp_path / "dist"
+    (dist_dir / "assets").mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<!doctype html><html><body>AIRA_SPA_SHELL</body></html>", encoding="utf-8")
+    (dist_dir / "assets" / "app-abc123.js").write_text("console.log('aira');", encoding="utf-8")
+    secret_outside = tmp_path / "secret.txt"
+    secret_outside.write_text("TOP_SECRET", encoding="utf-8")
+
+    local_engine = create_db_engine(f"sqlite:///{tmp_path / 'spa_prod.db'}")
+    monkeypatch.setattr("app.main.create_db_engine", lambda _url: local_engine)
+
+    prod_settings = Settings(
+        env="production",
+        database_url="postgresql+psycopg://aira:aira@localhost:5432/aira",
+        render_external_url="https://aira-free.onrender.com",
+        jwt_secret="same-origin-spa-test-jwt-secret-32chars!",
+        frontend_dist_dir=str(dist_dir),
+        _env_file=None,
+    )
+    app = create_app(settings=prod_settings)
+    with TestClient(app) as client:
+        # 1. Root and client-side SPA routes serve index.html with security headers
+        root_res = client.get("/")
+        assert root_res.status_code == 200
+        assert "AIRA_SPA_SHELL" in root_res.text
+        assert root_res.headers["cache-control"] == "no-cache"
+        assert root_res.headers["x-content-type-options"] == "nosniff"
+        assert root_res.headers["x-frame-options"] == "DENY"
+
+        spa_res = client.get("/household/rooms/plan")
+        assert spa_res.status_code == 200
+        assert "AIRA_SPA_SHELL" in spa_res.text
+
+        # 2. Built assets under dist/assets/ serve cleanly with immutable cache header
+        asset_res = client.get("/assets/app-abc123.js")
+        assert asset_res.status_code == 200
+        assert "console.log('aira')" in asset_res.text
+        assert "immutable" in asset_res.headers["cache-control"]
+
+        # 3. Missing static asset returns JSON 404 rather than silently serving index.html
+        missing_asset = client.get("/assets/missing-chunk.js")
+        assert missing_asset.status_code == 404
+        assert missing_asset.json()["code"] == "http_404"
+
+        # 4. Unknown /api/* paths (GET and POST) MUST return JSON 404, never SPA HTML
+        for path in ("/api", "/api/v1/nonexistent", "/api/unknown/route"):
+            r_get = client.get(path)
+            assert r_get.status_code == 404
+            assert r_get.json()["code"] == "http_404"
+        r_post = client.post("/api/v1/nonexistent", json={})
+        assert r_post.status_code == 404
+
+        # 5. Disabled production OpenAPI docs stay 404 (not swallowed by SPA fallback)
+        for doc_path in ("/docs", "/redoc", "/openapi.json"):
+            doc_res = client.get(doc_path)
+            assert doc_res.status_code == 404
+            assert doc_res.json()["code"] == "http_404"
+
+        # 6. Directory traversal outside dist/ is blocked
+        traversal_res = client.get("/assets/../../secret.txt")
+        assert traversal_res.status_code == 404
+        assert "TOP_SECRET" not in traversal_res.text
+
+        # 7. Real API routes remain intact
+        health_res = client.get("/api/v1/health")
+        assert health_res.status_code == 200
+        assert health_res.json()["status"] == "ok"
+
+
+def test_repeated_startup_alembic_migrations_and_pg_advisory_lock(tmp_path: Path) -> None:
+    """Repeated pre-start `alembic upgrade head` runs are idempotent and lock Postgres safely."""
+    db_file = tmp_path / "startup_repeat.db"
+    db_url = f"sqlite:///{db_file}"
+    for _ in range(3):
+        up = _run_alembic(db_url, "upgrade", "head")
+        assert up.returncode == 0, up.stderr + up.stdout
+    env_source = (_BACKEND_ROOT / "alembic" / "env.py").read_text(encoding="utf-8")
+    assert "pg_advisory_xact_lock" in env_source
