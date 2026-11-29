@@ -48,8 +48,7 @@ All errors (`AppError`, HTTP exceptions, `422` validation errors, and unhandled 
 | `404` | `location_not_found`, `household_not_found`, `member_not_found`, `observation_not_found`, `impact_event_not_found`, `http_404` | Resource missing, owned by another user (non-disclosing), or route omitted in `production` |
 | `409` | `impact_idempotency_conflict`, `email_already_registered` | `idempotency_key` reused with different parameters or duplicate email registration |
 | `422` | `validation_error` | Pydantic schema, password minimum length (`12`), query range, naive datetime, or IANA timezone error |
-| `423` | `account_locked` | Account temporarily locked after repeated failed login attempts (`AIRA_LOGIN_MAX_FAILED_ATTEMPTS`) |
-| `429` | `rate_limit_exceeded`, `assistant_rate_limited`, `assistant_quota_exceeded` | Auth brute-force limit or Ask Aira per-user rate / daily quota exceeded (`details.retry_after_seconds`) |
+| `429` | `account_locked`, `rate_limit_exceeded`, `service_rate_limit_exceeded`, `assistant_rate_limited`, `assistant_quota_exceeded` | Temporary login lockout, per-account/token/user limit, service-wide route protection, or Ask Aira quota exceeded (`details.retry_after_seconds`) |
 | `503` | `geocoding_unavailable`, `service_unavailable`, `auth_disabled_in_production`, `rate_limiter_unavailable`, `service_not_configured`, `assistant_disabled_in_production` | Upstream failure, unconfigured Redis/JWT secret in `production`, or production fail-closed protection |
 
 ---
@@ -286,19 +285,20 @@ Deletes a confirmed action receipt owned by the authenticated user by UUID.
 
 ## 8. Authentication & Session Endpoints (Stage 1B)
 
-> **Fail-Closed Exposure:** All `/api/v1/auth/*` routes are mounted in `development` and `test`, and in `production` **only** when `AIRA_JWT_SECRET` (`>=32` chars) is configured (`include_auth=enable_authenticated_routes`, plus router dependency `require_auth_configured`). Brute-force rate limits apply per client IP + route (`AIRA_AUTH_RATE_LIMIT_PER_MINUTE`).
+> **Fail-Closed Exposure:** All `/api/v1/auth/*` routes are mounted in `development` and `test`, and in `production` **only** when `AIRA_JWT_SECRET` (`>=32` chars) is configured (`include_auth=enable_authenticated_routes`, plus router dependency `require_auth_configured`).
+> **Layered Rate Limiting:** All endpoints enforce keyed pseudonymous per-identity buckets (`429 rate_limit_exceeded`, `60s` window: normalized email, SHA-256 token digest, or user ID) plus independent service-wide route-global capacity limits (`429 service_rate_limit_exceeded`). Per-IP throttling (`AIRA_AUTH_RATE_LIMIT_PER_MINUTE`) applies only when `AIRA_TRUSTED_PROXY_CIDRS` explicitly configures verified ingress proxies (disabled by default in Render loopback mode so distinct users behind a shared proxy never share a quota). Fails closed (`503 rate_limiter_unavailable`) if Redis is unavailable in production.
 
 All auth write schemas use `ConfigDict(extra="forbid")`. Passwords require `12..128` characters and are hashed with Argon2id via `pwdlib`.
 
 | Method & Path | Auth / CSRF | Request Body | Response | Notes |
 |---|---|---|---|---|
-| `POST /api/v1/auth/register` | Public (rate-limited) | `RegisterRequest` (`email`, `password` `>=12`, `display_name`) | `201 Created` (`AuthSessionResponse`) | Sets `HttpOnly` refresh + `X-CSRF-Token` cookies; `409 email_already_registered` on conflict; queues email verification |
-| `POST /api/v1/auth/login` | Public (rate-limited) | `LoginRequest` (`email`, `password`) | `200 OK` (`AuthSessionResponse`) | Constant-time dummy-hash defense; `423 account_locked` after `AIRA_LOGIN_MAX_FAILED_ATTEMPTS` failures |
-| `POST /api/v1/auth/refresh` | Refresh cookie + `X-CSRF-Token` + Origin | Empty body | `200 OK` (`AuthSessionResponse`) | Rotates refresh token family; reuse of already-rotated token revokes entire family (`401 refresh_token_reused`) |
-| `POST /api/v1/auth/logout` | `X-CSRF-Token` + Origin | Empty body | `204 No Content` | Revokes active refresh family and clears auth cookies |
-| `POST /api/v1/auth/logout-all` | `Bearer` JWT | Empty body | `204 No Content` | Increments `users.token_version`, revokes all user sessions, clears auth cookies |
-| `GET /api/v1/auth/me` | `Bearer` JWT | — | `200 OK` (`UserResponse`) | Returns `{id, email, display_name, is_verified, created_at}` |
-| `POST /api/v1/auth/verify-email` | Public (rate-limited) | `VerifyEmailRequest` (`token`) | `200 OK` (`UserResponse`) | Consumes single-use SHA-256 verification token and marks `is_verified=true` |
-| `POST /api/v1/auth/resend-verification` | Public (rate-limited) | `EmailAddressRequest` (`email`) | `202 Accepted` (`AuthMessageResponse`) | Non-enumerating confirmation message |
-| `POST /api/v1/auth/password-reset/request` | Public (rate-limited) | `EmailAddressRequest` (`email`) | `202 Accepted` (`AuthMessageResponse`) | Non-enumerating confirmation message |
-| `POST /api/v1/auth/password-reset/confirm` | Public (rate-limited) | `PasswordResetConfirmRequest` (`token`, `new_password` `>=12`) | `200 OK` (`AuthMessageResponse`) | Updates Argon2id hash, increments `token_version`, revokes all sessions, clears cookies |
+| `POST /api/v1/auth/register` | Public (email + global rate limit) | `RegisterRequest` (`email`, `password` `>=12`, `display_name`) | `201 Created` (`AuthSessionResponse`) | Sets `HttpOnly` refresh + `X-CSRF-Token` cookies; `409 email_already_registered` on conflict; queues email verification |
+| `POST /api/v1/auth/login` | Public (email + global rate limit) | `LoginRequest` (`email`, `password`) | `200 OK` (`AuthSessionResponse`) | Constant-time dummy-hash defense; `429 account_locked` after `AIRA_LOGIN_MAX_FAILED_ATTEMPTS` failures |
+| `POST /api/v1/auth/refresh` | Refresh cookie + `X-CSRF-Token` + Origin (token digest + global limit) | Empty body | `200 OK` (`AuthSessionResponse`) | Rotates refresh token family; reuse of already-rotated token revokes entire family (`401 session_revoked`) |
+| `POST /api/v1/auth/logout` | `X-CSRF-Token` + Origin (token digest + global limit) | Empty body | `204 No Content` | Revokes active refresh family and clears auth cookies |
+| `POST /api/v1/auth/logout-all` | `Bearer` JWT (user ID + global limit) | Empty body | `204 No Content` | Increments `users.token_version`, revokes all user sessions, clears auth cookies |
+| `GET /api/v1/auth/me` | `Bearer` JWT (user ID + global limit) | — | `200 OK` (`UserResponse`) | Returns `{id, email, display_name, is_verified, created_at}` |
+| `POST /api/v1/auth/verify-email` | Public (token digest + global limit) | `VerifyEmailRequest` (`token`) | `200 OK` (`UserResponse`) | Consumes single-use SHA-256 verification token and marks `is_verified=true` |
+| `POST /api/v1/auth/resend-verification` | Public (email + global rate limit) | `EmailAddressRequest` (`email`) | `202 Accepted` (`AuthMessageResponse`) | Non-enumerating confirmation message |
+| `POST /api/v1/auth/password-reset/request` | Public (email + global rate limit) | `EmailAddressRequest` (`email`) | `202 Accepted` (`AuthMessageResponse`) | Non-enumerating confirmation message |
+| `POST /api/v1/auth/password-reset/confirm` | Public (token digest + global limit) | `PasswordResetConfirmRequest` (`token`, `new_password` `>=12`) | `200 OK` (`AuthMessageResponse`) | Updates Argon2id hash, increments `token_version`, revokes all sessions, clears cookies |

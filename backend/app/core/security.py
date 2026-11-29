@@ -42,6 +42,23 @@ def hash_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
+def derive_pseudonymous_key(
+    value: str,
+    *,
+    namespace: str,
+    settings: Settings | None,
+    app_state: object | None = None,
+) -> str:
+    """Return a keyed HMAC-SHA256 pseudonymous digest (32 hex chars) for rate-limit keys."""
+    secret = resolve_jwt_secret(settings, app_state)
+    hmac_key = hashlib.sha256(f"aira:rate-limit-hmac:v1:{secret}".encode("utf-8")).digest()
+    return hmac.new(
+        hmac_key,
+        f"{namespace}:{value}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:32]
+
+
 def resolve_jwt_secret(settings: Settings | None, app_state: object | None = None) -> str:
     """Return configured JWT secret or fail closed in production/unconfigured runtimes."""
     if settings is None or settings.env not in ("development", "test", "production"):

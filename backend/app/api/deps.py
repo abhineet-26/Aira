@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import datetime, timezone
 import ipaddress
 
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.rate_limit import RateLimitBackend, build_rate_limiter
-from app.core.security import decode_access_token, hash_token, resolve_jwt_secret
+from app.core.security import decode_access_token, derive_pseudonymous_key, resolve_jwt_secret
 from app.db.models import UserRecord
 from app.db.session import get_db
 from app.repositories.auth import AuthRepository
@@ -95,20 +96,30 @@ def _is_trusted_proxy(
     return any(ip_obj in net for net in trusted_networks)
 
 
-def extract_client_key(request: Request) -> str:
-    """Resolve a validated non-spoofable client IP for rate-limit bucketing."""
+def resolve_trusted_visitor_ip(request: Request) -> str | None:
+    """Resolve a validated visitor IP ONLY when trusted proxies are explicitly configured.
+
+    When ``AIRA_TRUSTED_PROXY_CIDRS`` is empty (as on Render's loopback-only setup), the
+    peer IP is an unverified shared proxy address and caller-supplied ``X-Forwarded-For``,
+    ``CF-Connecting-IP``, and ``True-Client-IP`` headers cannot be authenticated. Rather than
+    pretending a shared proxy peer identifies an individual visitor, return ``None`` so
+    callers fall back to account/token/global buckets instead of throttling all users together.
+    """
+    settings = getattr(request.app.state, "settings", None)
+    raw_cidrs = getattr(settings, "trusted_proxy_cidrs", ()) if settings else ()
+    if not raw_cidrs:
+        return None
+
     client = request.client
     raw_peer = client.host if client and client.host else None
     if raw_peer == "testclient":
         return "testclient"
     peer_ip = _parse_ip_candidate(raw_peer)
     if peer_ip is None:
-        return "invalid-client" if raw_peer and raw_peer.strip() else "unknown"
+        return None
 
-    settings = getattr(request.app.state, "settings", None)
-    raw_cidrs = getattr(settings, "trusted_proxy_cidrs", ()) if settings else ()
     trusted_networks = [ipaddress.ip_network(c, strict=False) for c in raw_cidrs]
-    if not trusted_networks or not _is_trusted_proxy(peer_ip, trusted_networks):
+    if not _is_trusted_proxy(peer_ip, trusted_networks):
         # Ignore caller-controlled X-Forwarded-For / True-Client-IP / CF-Connecting-IP headers
         return peer_ip.compressed
 
@@ -134,33 +145,140 @@ def extract_client_key(request: Request) -> str:
     return (last_trusted_proxy or peer_ip).compressed
 
 
-def enforce_auth_rate_limit(request: Request) -> None:
+def extract_client_key(request: Request) -> str | None:
+    """Backward-compatible wrapper returning the trusted visitor IP, or ``None`` if unavailable."""
+    return resolve_trusted_visitor_ip(request)
+
+
+def enforce_trusted_ip_rate_limit(request: Request, *, action: str) -> None:
+    """Apply per-IP throttling ONLY when a trustworthy visitor IP is configured and resolved."""
+    visitor_ip = resolve_trusted_visitor_ip(request)
+    if visitor_ip is None:
+        return
     settings = require_auth_configured(request)
     limiter = get_rate_limiter(request)
-    client_ip = extract_client_key(request)
     decision = limiter.check_and_increment(
-        key=f"auth:{request.url.path}:{client_ip}",
+        key=f"auth:ip:{action}:{visitor_ip}",
         limit=settings.auth_rate_limit_per_minute,
         window_seconds=60,
     )
     if not decision.allowed:
         raise AppError(
             code="rate_limit_exceeded",
-            message="Too many authentication requests. Please wait before trying again.",
+            message="Too many authentication requests from this address. Please wait before trying again.",
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             details={"retry_after_seconds": decision.retry_after_seconds},
         )
 
 
-def enforce_account_auth_rate_limit(request: Request, *, email: str, action: str) -> None:
-    """Apply non-spoofable per-account rate limiting independent of forwarded IP headers."""
+def enforce_route_global_limit(
+    request: Request,
+    *,
+    route_key: str,
+    limit: int,
+    window_seconds: int,
+) -> None:
+    """Apply a service-wide global counter per route slug, independent of account identity.
+
+    This protects infrastructure against rotating-account attacks. The key is not tied to
+    any user, email, or IP; it is a fixed slug that all requests to the route share.
+    Redis is required in production; memory limiter is used in development/test.
+    """
+    require_auth_configured(request)
+    limiter = get_rate_limiter(request)
+    decision = limiter.check_and_increment(
+        key=f"route:global:{route_key}",
+        limit=limit,
+        window_seconds=window_seconds,
+    )
+    if not decision.allowed:
+        raise AppError(
+            code="service_rate_limit_exceeded",
+            message="Service is temporarily at capacity. Please try again shortly.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            details={"retry_after_seconds": decision.retry_after_seconds},
+        )
+
+
+def build_auth_route_guard(
+    *,
+    action: str,
+    limit_attr: str,
+    window_seconds: int,
+) -> Callable[[Request], None]:
+    """Build a FastAPI dependency enforcing global route protection and optional trusted-IP limits."""
+
+    def _guard(request: Request) -> None:
+        settings = require_auth_configured(request)
+        limit = int(getattr(settings, limit_attr))
+        enforce_route_global_limit(
+            request,
+            route_key=action,
+            limit=limit,
+            window_seconds=window_seconds,
+        )
+        enforce_trusted_ip_rate_limit(request, action=action)
+
+    return _guard
+
+
+def enforce_account_auth_rate_limit(
+    request: Request,
+    *,
+    email: str | None = None,
+    token_digest: str | None = None,
+    user_id: str | None = None,
+    action: str,
+    limit: int | None = None,
+    window_seconds: int = 60,
+) -> None:
+    """Apply non-spoofable keyed pseudonymous per-account rate limiting independent of headers.
+
+    Identity resolution priority (first non-None used):
+      1. ``email`` — trimmed, lowercased, and HMAC-SHA256 keyed.
+      2. ``token_digest`` — SHA-256 hex digest of an opaque token, then HMAC-SHA256 keyed.
+         Callers must pass ``hash_token(raw_token)``; raw tokens must never be passed here.
+      3. ``user_id`` — authenticated user ID, HMAC-SHA256 keyed.
+
+    Plaintext emails, passwords, tokens, and secrets never appear in Redis keys or logs.
+    """
+    if not any([email is not None, token_digest is not None, user_id is not None]):
+        raise ValueError("enforce_account_auth_rate_limit requires at least one identity argument")
     settings = require_auth_configured(request)
     limiter = get_rate_limiter(request)
-    acct_hash = hash_token(email.strip().lower())[:24]
+
+    if email is not None:
+        digest = derive_pseudonymous_key(
+            email.strip().lower(),
+            namespace="email",
+            settings=settings,
+            app_state=request.app.state,
+        )
+        identity = f"e:{digest}"
+    elif token_digest is not None:
+        digest = derive_pseudonymous_key(
+            token_digest.strip().lower(),
+            namespace="tok",
+            settings=settings,
+            app_state=request.app.state,
+        )
+        identity = f"t:{digest}"
+    else:
+        digest = derive_pseudonymous_key(
+            str(user_id),
+            namespace="uid",
+            settings=settings,
+            app_state=request.app.state,
+        )
+        identity = f"u:{digest}"
+
+    effective_limit = (
+        limit if limit is not None else settings.auth_account_rate_limit_per_minute
+    )
     decision = limiter.check_and_increment(
-        key=f"auth:acct:{action}:{acct_hash}",
-        limit=settings.auth_rate_limit_per_minute,
-        window_seconds=60,
+        key=f"auth:acct:{action}:{identity}",
+        limit=effective_limit,
+        window_seconds=window_seconds,
     )
     if not decision.allowed:
         raise AppError(

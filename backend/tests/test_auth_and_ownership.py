@@ -340,10 +340,15 @@ def test_login_lockout_and_auth_rate_limits(tmp_path: Path) -> None:
         assert locked.status_code == 429
         assert locked.json()["code"] == "account_locked"
 
-    # Explicit per-minute auth rate limit test
-    rl_app, _ = _make_auth_app(tmp_path, auth_rate_limit_per_minute=2)
+    # Per-account auth rate limit + route-global limit + trusted-proxy IP limit
+    rl_app, _ = _make_auth_app(
+        tmp_path,
+        auth_account_rate_limit_per_minute=2,
+        route_global_register_per_hour=5,
+    )
     with TestClient(rl_app) as rl_client:
-        for idx in range(2):
+        # Different users behind unconfigured/shared ingress do NOT share an account quota
+        for idx in range(3):
             r = rl_client.post(
                 "/api/v1/auth/register",
                 json={
@@ -353,16 +358,71 @@ def test_login_lockout_and_auth_rate_limits(tmp_path: Path) -> None:
                 },
             )
             assert r.status_code == 201
-        blocked = rl_client.post(
+
+        # Repeated attempts against the SAME normalized email hit account limit (429 rate_limit_exceeded)
+        for idx in range(2):
+            r = rl_client.post(
+                "/api/v1/auth/resend-verification",
+                json={"email": "rl0@example.com"},
+            )
+            assert r.status_code == 202
+        acct_blocked = rl_client.post(
+            "/api/v1/auth/resend-verification",
+            json={"email": "  RL0@Example.COM "},
+        )
+        assert acct_blocked.status_code == 429
+        assert acct_blocked.json()["code"] == "rate_limit_exceeded"
+
+        # Exhausting remaining route-global register budget across distinct emails hits 429 service_rate_limit_exceeded
+        for idx in range(3, 5):
+            r = rl_client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"rl{idx}@example.com",
+                    "password": "CorrectHorseBatteryStaple123!",
+                    "display_name": "RL",
+                },
+            )
+            assert r.status_code == 201
+        global_blocked = rl_client.post(
             "/api/v1/auth/register",
             json={
-                "email": "rl-blocked@example.com",
+                "email": "rl-global-blocked@example.com",
                 "password": "CorrectHorseBatteryStaple123!",
                 "display_name": "RL",
             },
         )
-        assert blocked.status_code == 429
-        assert blocked.json()["code"] == "rate_limit_exceeded"
+        assert global_blocked.status_code == 429
+        assert global_blocked.json()["code"] == "service_rate_limit_exceeded"
+
+    # Explicit trusted-proxy IP rate limiting still applies when trusted_proxy_cidrs is configured
+    ip_rl_app, _ = _make_auth_app(
+        tmp_path / "ip_rl",
+        trusted_proxy_cidrs=["127.0.0.1/32"],
+        auth_rate_limit_per_minute=2,
+    )
+    (tmp_path / "ip_rl").mkdir(exist_ok=True)
+    with TestClient(ip_rl_app) as ip_client:
+        for idx in range(2):
+            r = ip_client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"iprl{idx}@example.com",
+                    "password": "CorrectHorseBatteryStaple123!",
+                    "display_name": "IP",
+                },
+            )
+            assert r.status_code == 201
+        ip_blocked = ip_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "iprl-blocked@example.com",
+                "password": "CorrectHorseBatteryStaple123!",
+                "display_name": "IP",
+            },
+        )
+        assert ip_blocked.status_code == 429
+        assert ip_blocked.json()["code"] == "rate_limit_exceeded"
 
 
 def test_comprehensive_idor_and_ownership_authorization_matrix(tmp_path: Path) -> None:

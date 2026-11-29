@@ -109,7 +109,8 @@ class AuthService:
         jwt_secret: str,
         email_provider: EmailProvider | None = None,
     ) -> tuple[AuthSessionResponse, str, str]:
-        existing = self._repository.get_user_by_email(db, email)
+        normalized_email = email.strip().lower()
+        existing = self._repository.get_user_by_email(db, normalized_email)
         if existing is not None:
             raise AppError(
                 code="email_already_registered",
@@ -121,7 +122,7 @@ class AuthService:
         try:
             user = self._repository.create_user(
                 db,
-                email=email,
+                email=normalized_email,
                 password_hash=pw_hash,
                 display_name=display_name,
             )
@@ -153,7 +154,7 @@ class AuthService:
         jwt_secret: str,
     ) -> tuple[AuthSessionResponse, str, str]:
         now = _utc_now()
-        user = self._repository.get_user_by_email(db, email)
+        user = self._repository.get_user_by_email(db, email.strip().lower())
 
         if user is not None and user.locked_until is not None and _as_utc(user.locked_until) > now:
             # Run dummy verify for timing symmetry before rejecting locked account
@@ -307,7 +308,7 @@ class AuthService:
         settings: Settings,
         email_provider: EmailProvider | None = None,
     ) -> None:
-        user = self._repository.get_user_by_email(db, email)
+        user = self._repository.get_user_by_email(db, email.strip().lower())
         if user is None or user.is_verified or not user.is_active:
             return
         mailer = email_provider or MetadataOnlyEmailProvider()
@@ -359,7 +360,7 @@ class AuthService:
         settings: Settings,
         email_provider: EmailProvider | None = None,
     ) -> None:
-        user = self._repository.get_user_by_email(db, email)
+        user = self._repository.get_user_by_email(db, email.strip().lower())
         if user is None or not user.is_active:
             return
         raw_token = generate_opaque_token()

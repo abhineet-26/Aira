@@ -716,13 +716,18 @@ def test_integrated_uvicorn_proxy_middleware_and_rate_limit_architecture(tmp_pat
             assert status_c == 401
 
     # 2. Hardened Render config: Uvicorn trusts ONLY loopback (127.0.0.1) and FastAPI
-    #    trusted_proxy_cidrs=[]: a sibling service at 10.20.30.50 spoofing X-Forwarded-For,
-    #    True-Client-IP, and CF-Connecting-IP CANNOT change client key OR evade rate limits!
+    #    trusted_proxy_cidrs=[]:
+    #    - Shared Render proxy peer (10.20.30.50) does NOT cause distinct legitimate users
+    #      to throttle each other on an aggregate peer-IP bucket!
+    #    - Spoofing X-Forwarded-For / True-Client-IP / CF-Connecting-IP cannot alter identity
+    #      or bypass per-account rate limits.
+    #    - Route-global protection independently caps rotating-account attacks.
     hardened_settings = Settings(
         env="test",
         database_url=f"sqlite:///{tmp_path / 'hardened_proxy.db'}",
         trusted_proxy_cidrs=[],
-        auth_rate_limit_per_minute=2,
+        auth_account_rate_limit_per_minute=2,
+        route_global_login_per_minute=6,
         login_max_failed_attempts=10,
         _env_file=None,
     )
@@ -731,8 +736,9 @@ def test_integrated_uvicorn_proxy_middleware_and_rate_limit_architecture(tmp_pat
         hardened_app.state.rate_limiter = InMemoryRateLimiter()
         hardened_wrapped = ProxyHeadersMiddleware(hardened_app, trusted_hosts="127.0.0.1")
 
-        # Attempt 1 & 2 from 10.20.30.50 with different forged headers share peer key 10.20.30.50 -> 3rd hits 429
-        for i in range(1, 3):
+        # 3 distinct legitimate users behind the SAME shared proxy IP (10.20.30.50)
+        # do NOT consume each other's per-account login quota.
+        for i in range(1, 4):
             sc, _ = asyncio.run(
                 _asgi_post(
                     hardened_wrapped,
@@ -747,27 +753,18 @@ def test_integrated_uvicorn_proxy_middleware_and_rate_limit_architecture(tmp_pat
             )
             assert sc == 401
 
-        blocked_sc, blocked_body = asyncio.run(
-            _asgi_post(
-                hardened_wrapped,
-                peer_ip="10.20.30.50",
-                headers={
-                    "X-Forwarded-For": "198.18.0.99",
-                    "True-Client-IP": "9.9.9.9",
-                },
-                payload={"email": "acct3@example.com", "password": "wrong-password-123"},
-            )
-        )
-        assert blocked_sc == 429
-        assert blocked_body["code"] == "rate_limit_exceeded"
-
-        # Even if caller rotates real peer IPs (10.20.31.1..3), per-account limit still throttles!
+        # Repeating a single victim account across rotated peer IPs and forged headers hits
+        # the per-account bucket after 2 attempts.
         for i in range(1, 3):
             sc, _ = asyncio.run(
                 _asgi_post(
                     hardened_wrapped,
                     peer_ip=f"10.20.31.{i}",
-                    headers={"X-Forwarded-For": f"203.0.113.{i}"},
+                    headers={
+                        "X-Forwarded-For": f"203.0.113.{i}",
+                        "CF-Connecting-IP": f"9.9.9.{i}",
+                        "True-Client-IP": f"8.8.4.{i}",
+                    },
                     payload={"email": "victim@example.com", "password": "wrong-password-123"},
                 )
             )
@@ -777,11 +774,23 @@ def test_integrated_uvicorn_proxy_middleware_and_rate_limit_architecture(tmp_pat
                 hardened_wrapped,
                 peer_ip="10.20.31.99",
                 headers={"X-Forwarded-For": "203.0.113.99"},
-                payload={"email": "victim@example.com", "password": "wrong-password-123"},
+                payload={"email": "  VICTIM@Example.COM ", "password": "wrong-password-123"},
             )
         )
         assert acct_blocked_sc == 429
         assert acct_blocked_body["code"] == "rate_limit_exceeded"
+
+        # Rotating distinct emails on the 6th total login hits the route-global protection!
+        global_blocked_sc, global_blocked_body = asyncio.run(
+            _asgi_post(
+                hardened_wrapped,
+                peer_ip="10.20.30.50",
+                headers={"X-Forwarded-For": "198.18.0.200"},
+                payload={"email": "rotator@example.com", "password": "wrong-password-123"},
+            )
+        )
+        assert global_blocked_sc == 429
+        assert global_blocked_body["code"] == "service_rate_limit_exceeded"
 
     # 3. Verify rejecting unsafe CIDR wildcards in trusted_proxy_cidrs
     for bad_cidr in (["*"], ["0.0.0.0/0"], ["::/0"], ["not-a-cidr"]):

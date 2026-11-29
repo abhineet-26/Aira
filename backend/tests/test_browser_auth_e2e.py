@@ -105,7 +105,10 @@ def _generate_tls_cert(cert_dir: Path, openssl_bin: str) -> tuple[Path, Path, st
 def test_real_browser_custom_subdomain_auth_with_third_party_cookies_blocked(
     tmp_path: Path,
 ) -> None:
-    chrome_bin = shutil.which("google-chrome") or shutil.which("chromium")
+    env_chrome = (os.environ.get("CHROME_BIN") or "").strip()
+    chrome_bin = (
+        env_chrome if (env_chrome and Path(env_chrome).exists()) else None
+    ) or shutil.which("google-chrome") or shutil.which("chromium")
     node_bin = shutil.which("node")
     openssl_bin = shutil.which("openssl")
     vite_bin = _REPO_ROOT / "node_modules" / ".bin" / "vite"
@@ -365,13 +368,17 @@ await evalJs(`(() => {{
 
 await waitFor(`(() => document.body.innerText.includes('chrome-e2e@aira.test'))()`, 'Signed-in user displayed after register');
 
-// 2. Assert CSRF cookie readable by JS, HttpOnly refresh cookie invisible, zero JWT in localStorage
+// 2. Assert CSRF cookie readable by JS, HttpOnly refresh cookie invisible, zero JWT/refresh token in storage
 const domCookiesAfterReg = await evalJs('document.cookie');
 assert(domCookiesAfterReg.includes('aira_csrf_token='), 'CSRF cookie must be visible to app.aira.test JS');
 assert(!domCookiesAfterReg.includes('aira_refresh_token='), 'HttpOnly refresh cookie must NOT be readable by JS');
 const lsDump = await evalJs('JSON.stringify(window.localStorage)');
-assert(!lsDump.includes('jwt-'), 'No token leaked to localStorage');
-assert(!lsDump.includes('access_token'), 'No access_token stored in localStorage');
+const ssDump = await evalJs('JSON.stringify(window.sessionStorage)');
+for (const dump of [lsDump, ssDump]) {{
+  assert(!dump.includes('eyJ'), 'No JWT leaked into browser Web Storage');
+  assert(!dump.includes('access_token'), 'No access_token stored in browser Web Storage');
+  assert(!dump.includes('refresh_token'), 'No refresh_token stored in browser Web Storage');
+}}
 
 const {{ cookies: jar1 }} = await send('Network.getAllCookies');
 const refreshCookie1 = jar1.find((c) => c.name === 'aira_refresh_token');

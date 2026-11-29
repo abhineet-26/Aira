@@ -20,6 +20,10 @@ if current == 1 then
     redis.call("EXPIRE", KEYS[1], tonumber(ARGV[1]))
 end
 local ttl = redis.call("TTL", KEYS[1])
+if ttl == -1 then
+    redis.call("EXPIRE", KEYS[1], tonumber(ARGV[1]))
+    ttl = tonumber(ARGV[1])
+end
 return {current, ttl}
 """
 
