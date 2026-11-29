@@ -194,59 +194,51 @@ The root [render.yaml](../render.yaml) Blueprint defines Aira's commercial Rende
 
 ## 7. Release Verification Status
 
-CI runs automatically across 4 jobs in [.github/workflows/ci.yml](../.github/workflows/ci.yml) (`backend-postgres` on `postgres:16-alpine` + `redis:7-alpine`, `backend-sqlite`, `frontend`, and `security-audits`).
+CI runs automatically across **5 mandatory jobs** in [.github/workflows/ci.yml](../.github/workflows/ci.yml): `backend-postgres` (`postgres:16-alpine` + `redis:7-alpine`), `backend-sqlite`, `frontend`, `security-audits`, and `browser-e2e` (mandatory headless Chrome authentication E2E).
 
-### Latest verified commit
+### Latest verified source commit
 
 | Field | Value |
-|-------|-------|
-| **Commit SHA** | `9f4b721c26afc8b4d51a180ef07231ef0a43f333` |
-| **CI Run ID** | `46185088835` |
+|---|---|
+| **Source Commit SHA** | `b2b3b06933d21e7ffb1031685b027d8e1a834339` |
+| **CI Run ID** | `46234413056` |
 | **Branch** | `main` |
-| **Commit message** | Harden Render proxy trust to loopback, add per-account rate limiting, real Chrome E2E auth, strict HTTPS CORS production enforcement, fix Vite env inlining |
-| **Repository size** | 5.73 MiB (6,008,471 bytes — 3.99 MB remaining under 10 MB budget) |
+| **Commit message** | Implement layered identity rate limiting and mandatory Chrome browser E2E CI job |
+| **Tracked working tree size** | `6,074,674` bytes (`6.074674 MB` / `5.793261 MiB` — `3,925,326` bytes under 10 MB cap) |
+| **`.git` object storage** | `3.48 MiB` loose (`658` objects) + `3.56 MiB` pack (`70` objects) via `git count-objects -vH` |
 
-### CI job results
+### 5-job CI results (Run `46234413056`)
 
-| Job | Result | Job ID |
-|-----|--------|--------|
-| Backend Tests & Migrations (PostgreSQL 16 + Redis 7) | ✅ success | 141103092326 |
-| Backend Tests & Migrations (SQLite) | ✅ success | 141103092569 |
-| Dependency Audits & Secret Scan | ✅ success | 141103092581 |
-| Frontend Typecheck, Tests & Production Build | ✅ success | 141103092598 |
+| Job | Result | Job ID | Verified Scope & Outcome |
+|---|---|---|---|
+| Backend Tests & Migrations (PostgreSQL 16 + Redis 7) | ✅ `success` | `141257160303` | Empty Postgres 16 Alembic lifecycle (`upgrade head` -> `upgrade head` -> `downgrade base` -> `upgrade head`), **`202 passed, 1 skipped`** (`test_browser_auth_e2e` runs in its own dedicated job) |
+| Backend Tests & Migrations (SQLite) | ✅ `success` | `141257160244` | Empty SQLite Alembic lifecycle (`upgrade head` -> `upgrade head` -> `downgrade base` -> `upgrade head`), **`199 passed, 4 skipped`** (Postgres/Redis/Browser CI-specific tests) |
+| Frontend Typecheck, Tests & Production Build | ✅ `success` | `141257160080` | `tsc --noEmit`, **`20 passed, 0 failed, 0 skipped`**, production Vite build & `dist/` secret scan clean |
+| Dependency Audits & Secret Scan | ✅ `success` | `141257160347` | `pip-audit` (prod + dev), `npm audit` (prod + full: 0 vulns), Gitleaks secret scan (`No leaks detected`) |
+| Mandatory Chrome Browser Authentication E2E | ✅ `success` | `141257160262` | `browser-actions/setup-chrome` (`v2.2.0` SHA-pinned, `Google Chrome for Testing 158.0.8127.88`), `AIRA_REQUIRE_BROWSER_E2E=1`, **`1 passed in 6.60s`** (not skipped) |
 
-### Local test counts (pre-push)
+### Test execution matrix (CI vs. local)
 
-| Environment | Passed | Skipped | Failed |
-|-------------|--------|---------|--------|
-| SQLite (local) | 193 | 3 | 0 |
-| PostgreSQL 16 + Redis 7 (CI) | ~196 | 2 | 0 |
+| Suite / Check | Local Execution (`200 passed, 3 skipped`) | CI Execution (5-Job Pipeline) |
+|---|---|---|
+| Core backend + layered rate-limiting + Render Blueprint tests | ✅ Executed locally (SQLite) | ✅ Executed in both `backend-sqlite` and `backend-postgres` |
+| Live PostgreSQL 16 migrations, `ck_impact_events_confirmed_only`, & `test_multi_worker_shared_rate_limiting_and_redis_ci` (Redis 7 part) | ⏭️ Skipped locally when local Postgres/Redis env vars are unset | ✅ Executed & enforced (`AIRA_REQUIRE_POSTGRES_TESTS=1`, `AIRA_REQUIRE_REDIS_TESTS=1`) in `backend-postgres` |
+| Mandatory Chrome browser auth E2E (`test_browser_auth_e2e.py`, `AIRA_REQUIRE_BROWSER_E2E=1`) | ✅ Passed locally (`Chrome 158.0.8127.88`) | ✅ Enforced & passed in `browser-e2e` job (missing prerequisites fail CI, never skip) |
+| Frontend TypeScript checks, 20 `tsx` adapter tests, `VITE_API_BASE_URL` build inlining, & secret scan | ✅ Passed locally | ✅ Enforced in `frontend` job (plus explicit non-localhost inlining inside `browser-e2e` and local verification) |
+| `pip-audit` & `npm audit` | ✅ Passed locally (0 vulnerabilities) | ✅ Enforced in `security-audits` job |
+| Gitleaks full-history secret scan | ⏭️ Not installed locally | ✅ Enforced in `security-audits` job |
 
-### Key verification notes
+### Mandatory Chrome E2E (`browser-e2e`) verification scope
 
-**Chrome E2E browser test** (`test_browser_auth_e2e.py`):
-- **PASSED locally** on Google Chrome 158.0.8127.88 (Linux) when `AIRA_REQUIRE_BROWSER_E2E=1`
-- **SKIPS in CI** — no Chrome binary available on `ubuntu-latest` without Xvfb; skip is correct and expected
-- Validates: register → CSRF/HttpOnly cookie attribute enforcement → `document.cookie` visibility → reload session restore → refresh-token rotation → cross-origin block from `evil.attacker.invalid` → logout cookie deletion → reload stays signed-out
-- **Discovered the Vite `import.meta.env` inlining bug** (see below)
+`test_real_browser_custom_subdomain_auth_with_third_party_cookies_blocked` executes end-to-end in headless Chrome with `--test-third-party-cookie-phaseout` and `block_third_party_cookies: true` across HTTPS custom subdomains (`https://app.aira.test` <-> `https://api.aira.test`) and an untrusted third-party origin (`https://evil.attacker.invalid`):
+1. Registration creates user account and starts authenticated session without logging credentials/tokens.
+2. `aira_csrf_token` cookie (`Domain=.aira.test`, `HttpOnly=false`) is readable by frontend JS; `aira_refresh_token` (`Domain=api.aira.test`, `Path=/api/v1/auth`, `HttpOnly=true`, `Secure=true`, `SameSite=Lax`) is invisible to `document.cookie`.
+3. Zero JWT / `access_token` / `refresh_token` values persist in `localStorage` or `sessionStorage`.
+4. Full browser reload silently restores the session via `/api/v1/auth/refresh` and rotates both refresh and CSRF cookies.
+5. Navigating to `https://evil.attacker.invalid` sees zero auth cookies, credentialed cross-origin refresh fails, and the legitimate session cookie remains unrotated.
+6. Sign-out revokes the session, clears both cookies in Chrome's jar and `document.cookie`, and reload stays signed out.
 
-**Vite `import.meta.env` inlining bug — discovered via Chrome E2E, now fixed**:
-- Root cause: `readViteEnv()` used `import.meta as unknown as { env?: Record<...> }` with spread `meta?.env ?? {}`. Vite's static inliner cannot resolve dynamic object spreads of `import.meta.env`; production bundles always embedded `localhost:8000` even when `VITE_API_BASE_URL` was set at build time.
-- Fix: replaced with direct static property accesses (`import.meta.env?.VITE_API_BASE_URL`, `import.meta.env?.PROD`, etc.) in `src/services/apiClient.ts`.
-- Verification: `VITE_API_BASE_URL=https://api.aira.example npm run build` now correctly embeds the configured URL.
+### Live Render deployment status
 
-**Render proxy trust — loopback-only**:
-- `--forwarded-allow-ips="127.0.0.1"` only in `render.yaml` start command
-- `AIRA_TRUSTED_PROXY_CIDRS=[]` — broad private ranges (`10.0.0.0/8` etc.) removed
-- Rationale: Render's regional private network is shared among workspace services without an isolated ingress CIDR or cryptographic proxy authentication. Trusting `10.0.0.0/8` would allow any sibling Render service to spoof `X-Forwarded-For` before Uvicorn processes it.
-- Mitigation: per-account Redis rate limiting keyed on `sha256(email)` — non-spoofable regardless of peer IP.
-
-**Render external static-site rewrite for `/api/*`**:
-- Evaluated and **NOT implemented**. Render Static Site rewrites are CDN path routing, not a configurable HTTP proxy. POST body, Authorization, Cookie, Set-Cookie forwarding, and Host/Origin behavior are undocumented and unverified for auth flows.
-
-**Production HTTPS CORS enforcement**:
-- `validate_production_safety()` in `Settings` now rejects any production start that lacks explicit HTTPS non-localhost `AIRA_CORS_ORIGINS`.
-- Also validates CSRF cookie domain alignment against CORS origins; rejects `SameSite=none` without `Secure`.
-
-**Live Render cloud deployment**: An actual Render cloud deploy has **not** yet been executed. Run the manual post-Blueprint verification steps in Section 5 once services are connected in the Render dashboard.
+An actual Render cloud deploy has **not** yet been executed. Run the manual post-Blueprint verification steps in Section 5 once services are provisioned in the Render dashboard.
 
