@@ -225,7 +225,7 @@ export const ImpactReceiptsPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col w-full gap-space-lg lg:gap-space-xl px-margin lg:px-0 pt-space-sm lg:pt-space-md pb-space-xl">
+    <div className="flex flex-col w-full min-w-0 gap-space-lg md:gap-space-xl px-margin md:px-0 pt-space-sm md:pt-space-md pb-space-xl">
       {isLive && authStatus === 'unauthenticated' && (
         <section className="rounded-xl bg-surface-container-lowest p-space-md lg:p-space-lg flex flex-col sm:flex-row sm:items-center justify-between gap-space-md shadow-sm border border-surface-variant">
           <div className="flex items-start gap-space-sm">
@@ -480,7 +480,7 @@ export const ImpactReceiptsPage: React.FC = () => {
           )}
 
           <form onSubmit={(e) => void handleConfirmSubmit(e)} className="flex flex-col gap-space-md">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-space-md">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-space-md">
               <label className="flex flex-col gap-1">
                 <span className="font-label-sm text-label-sm text-on-surface-variant">
                   Action Category <span className="text-error">*</span>
@@ -881,10 +881,10 @@ export const ImpactReceiptsPage: React.FC = () => {
             </div>
           ) : (
             <>
-              <div className="w-full pt-space-sm">
+              <div className="w-full pt-space-sm overflow-hidden">
                 <svg
                   aria-label="Weekly clean-air actions and hours shifted chart"
-                  className="w-full h-52 overflow-visible"
+                  className="w-full h-52"
                   role="img"
                   viewBox="0 0 680 210"
                 >
@@ -1248,7 +1248,7 @@ export const ImpactReceiptsPage: React.FC = () => {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+            <div className="grid-auto-cards gap-space-md">
               {liveImpactReceipts.items.map((receipt) => {
                 const isOpen = !!expandedIds[receipt.id];
                 const isExposure = receipt.actionDomain === 'exposure_protection';
@@ -1403,7 +1403,7 @@ export const ImpactReceiptsPage: React.FC = () => {
             </div>
           )
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+          <div className="grid-auto-cards gap-space-md">
             {filteredDemoReceipts.map((receipt) => {
               const isOpen = !!expandedIds[receipt.id];
               return (

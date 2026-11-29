@@ -260,11 +260,11 @@ export const AskAiraPage: React.FC = () => {
 
   return (
     <>
-      {/* ==================== DESKTOP VIEW (lg+) ==================== */}
-      <div className="hidden lg:block w-full">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-xl py-space-lg max-w-7xl mx-auto w-full">
-          {/* Main Conversational Canvas (8 cols) */}
-          <div className="lg:col-span-8 flex flex-col gap-space-lg">
+      {/* ==================== DESKTOP VIEW (md+) ==================== */}
+      <div className="hidden md:block w-full min-w-0">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-space-xl py-space-lg w-full min-w-0">
+          {/* Main Conversational Canvas (8 cols on xl+) */}
+          <div className="xl:col-span-8 flex flex-col gap-space-lg min-w-0">
             {/* Welcoming Aira Header with Botanical Orb */}
             <section className="relative overflow-hidden rounded-xl bg-surface-container-lowest p-space-lg shadow-sm">
               <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-secondary-container/40 blur-2xl pointer-events-none" />
@@ -311,7 +311,7 @@ export const AskAiraPage: React.FC = () => {
               {messages.map((msg) =>
                 msg.sender === 'user' ? (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-xl rounded-xl rounded-tr-sm bg-primary-container text-on-primary px-space-lg py-space-md shadow-sm">
+                    <div className="max-w-xl lg:max-w-2xl rounded-xl rounded-tr-sm bg-primary-container text-on-primary px-space-lg py-space-md shadow-sm">
                       <p className="font-body-md text-body-md">{msg.text}</p>
                       <span className="block text-right font-label-sm text-label-sm text-on-primary-container mt-space-xs">
                         {household.primaryUserName.split(' ')[0]} · {msg.timestamp}
@@ -602,8 +602,8 @@ export const AskAiraPage: React.FC = () => {
             </section>
           </div>
 
-          {/* Right Context & Trust Sidebar (4 cols) */}
-          <aside className="lg:col-span-4 flex flex-col gap-space-lg">
+          {/* Right Context & Trust Sidebar (4 cols on xl+, 2-col grid on md-lg) */}
+          <aside className="xl:col-span-4 grid grid-cols-1 md:grid-cols-2 xl:flex xl:flex-col gap-space-lg min-w-0">
             <div className="rounded-xl bg-surface-container-low p-space-lg shadow-sm flex flex-col gap-space-md">
               <div className="flex items-center justify-between">
                 <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">
@@ -659,7 +659,7 @@ export const AskAiraPage: React.FC = () => {
                 </button>
               )}
 
-              <div className="rounded-xl bg-surface-container-lowest p-space-md flex flex-col gap-space-xs">
+              <div className="rounded-xl bg-surface-container-lowest p-space-md flex flex-col gap-space-xs overflow-hidden">
                 <div className="flex items-center justify-between">
                   <span className="font-label-md text-label-md text-primary">
                     Evening Trajectory
@@ -670,7 +670,7 @@ export const AskAiraPage: React.FC = () => {
                 </div>
                 <svg
                   aria-hidden="true"
-                  className="w-full h-16 text-primary overflow-visible"
+                  className="w-full h-16 text-primary"
                   viewBox="0 0 240 64"
                 >
                   <line
@@ -720,8 +720,8 @@ export const AskAiraPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ==================== MOBILE VIEW (< lg) ==================== */}
-      <div className="lg:hidden flex flex-col w-full pb-24">
+      {/* ==================== MOBILE VIEW (< md) ==================== */}
+      <div className="md:hidden flex flex-col w-full pb-24">
         {/* Live Atmospheric Context Header Bar */}
         <div className="px-gutter pt-space-xs pb-space-sm">
           <div className="flex items-center justify-between gap-space-xs bg-surface-container-low p-2 rounded-xl shadow-sm">

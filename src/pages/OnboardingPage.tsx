@@ -233,7 +233,7 @@ export const OnboardingPage: React.FC = () => {
   ];
 
   return (
-    <div className="flex flex-col w-full gap-space-xl pb-space-xl max-w-7xl mx-auto px-4 lg:px-0 pt-space-md">
+    <div className="flex flex-col w-full min-w-0 gap-space-xl pb-space-xl px-margin md:px-0 pt-space-md">
       {/* Hero Wizard Header */}
       <section className="relative overflow-hidden rounded-xl bg-surface-container-low p-space-lg md:p-space-xl shadow-sm">
         <BotanicalImage
@@ -287,7 +287,7 @@ export const OnboardingPage: React.FC = () => {
               style={{ width: `${(step / 4) * 100}%` }}
             />
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-space-sm">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-space-sm">
             {stepTabs.map((tab) => {
               const isActive = step === tab.num;
               return (
@@ -568,7 +568,7 @@ export const OnboardingPage: React.FC = () => {
                 Select all routines and commutes that apply. Aira will time exposure alerts around them.
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-space-md">
+            <div className="grid-auto-cards-sm gap-space-md">
               {ROUTINE_OPTIONS.map((opt) => {
                 const selected = routines.includes(opt.id);
                 return (
@@ -632,7 +632,7 @@ export const OnboardingPage: React.FC = () => {
                 Select what you already have at home. No hardware is required to use Aira.
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-sm">
+            <div className="grid-auto-cards-sm gap-space-sm">
               {EQUIPMENT_OPTIONS.map((item) => {
                 const selected = equipment.includes(item.label);
                 return (

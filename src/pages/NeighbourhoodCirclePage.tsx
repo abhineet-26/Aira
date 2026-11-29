@@ -32,8 +32,8 @@ export const NeighbourhoodCirclePage: React.FC = () => {
 
   return (
     <>
-      {/* ==================== DESKTOP VIEW (lg+) ==================== */}
-      <div className="hidden lg:flex flex-col w-full pt-space-md pb-space-xl">
+      {/* ==================== DESKTOP VIEW (md+) ==================== */}
+      <div className="hidden md:flex flex-col w-full min-w-0 pt-space-md pb-space-xl">
         <section className="relative w-full rounded-xl overflow-hidden shadow-md bg-primary-container">
           <BotanicalImage
             src={ASSETS.neighbourhoodMap}
@@ -85,7 +85,7 @@ export const NeighbourhoodCirclePage: React.FC = () => {
         </section>
 
         {/* Overlapping 3 KPI Cards */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md -mt-6 px-space-md lg:px-space-lg relative z-20">
+        <section className="grid-auto-cards-sm gap-gutter-md -mt-6 px-space-md lg:px-space-lg relative z-20">
           <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex items-center justify-between gap-space-md">
             <div className="flex flex-col gap-space-xs min-w-0">
               <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
@@ -144,7 +144,7 @@ export const NeighbourhoodCirclePage: React.FC = () => {
 
         {/* Challenges & Weekly Goal */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md mt-space-xl">
-          <div className="lg:col-span-7 flex flex-col gap-space-md">
+          <div className="lg:col-span-7 flex flex-col gap-space-md min-w-0">
             <div className="flex items-center justify-between">
               <div className="flex flex-col gap-space-xs">
                 <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider">
@@ -159,7 +159,7 @@ export const NeighbourhoodCirclePage: React.FC = () => {
               </span>
             </div>
 
-            <div className="flex flex-col gap-space-md">
+            <div className="grid-auto-cards-lg gap-space-md">
               {challenges.map((ch) => (
                 <article
                   key={ch.id}
@@ -231,7 +231,7 @@ export const NeighbourhoodCirclePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="lg:col-span-5 flex flex-col gap-space-lg">
+          <div className="lg:col-span-5 flex flex-col gap-space-lg min-w-0">
             {/* Weekly Goal Card */}
             <div className="bg-surface-container-low rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
               <div className="flex items-center justify-between">
@@ -324,7 +324,7 @@ export const NeighbourhoodCirclePage: React.FC = () => {
                 </h2>
               </div>
 
-              <div className="flex flex-col gap-space-sm">
+              <div className="grid-auto-cards-sm gap-space-sm">
                 {activities.map((act) => (
                   <div
                     key={act.id}
@@ -363,8 +363,8 @@ export const NeighbourhoodCirclePage: React.FC = () => {
         </section>
       </div>
 
-      {/* ==================== MOBILE VIEW (< lg) ==================== */}
-      <div className="lg:hidden flex flex-col w-full pb-8">
+      {/* ==================== MOBILE VIEW (< md) ==================== */}
+      <div className="md:hidden flex flex-col w-full pb-8">
         {/* Privacy & Context Bar */}
         <section className="px-margin pt-3 pb-2 flex flex-col gap-2">
           <div className="flex items-center justify-between text-secondary">

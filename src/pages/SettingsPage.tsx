@@ -247,8 +247,8 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <>
-      {/* ==================== DESKTOP VIEW (lg+) ==================== */}
-      <div className="hidden lg:flex flex-col w-full gap-space-xl pb-space-xl">
+      {/* ==================== DESKTOP VIEW (md+) ==================== */}
+      <div className="hidden md:flex flex-col w-full min-w-0 gap-space-xl pb-space-xl">
         {/* Editorial Top Strip */}
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-space-md pt-space-md">
           <div className="flex flex-col gap-space-xs">
@@ -311,7 +311,7 @@ export const SettingsPage: React.FC = () => {
         {/* Main Asymmetric Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
           {/* Left Column (7 cols) */}
-          <div className="lg:col-span-7 flex flex-col gap-space-lg">
+          <div className="lg:col-span-7 flex flex-col gap-space-lg min-w-0">
             {/* 1. Household Profile & Members */}
             <section className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-lg">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-md">
@@ -386,7 +386,7 @@ export const SettingsPage: React.FC = () => {
                 {addingMember && (
                   <form
                     onSubmit={(e) => void handleAddMember(e)}
-                    className="grid grid-cols-1 sm:grid-cols-5 gap-space-sm bg-surface-container-low p-space-md rounded-xl"
+                    className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-space-sm bg-surface-container-low p-space-md rounded-xl"
                   >
                     <input
                       type="text"
@@ -433,7 +433,7 @@ export const SettingsPage: React.FC = () => {
                   </form>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-sm">
+                <div className="grid-auto-cards-sm gap-space-sm">
                   {household.members.map((member) => (
                     <div
                       key={member.id}
@@ -496,7 +496,7 @@ export const SettingsPage: React.FC = () => {
                 outdoor exercise slots.
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-md">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-space-md">
                 <div className="bg-surface-container-low rounded-xl p-space-md flex items-center justify-between gap-2">
                   <div className="flex items-center gap-space-sm min-w-0">
                     <MaterialIcon name="wb_twilight" className="text-xl text-primary shrink-0" />
@@ -539,7 +539,7 @@ export const SettingsPage: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="sm:col-span-2 bg-surface-container-low rounded-xl p-space-md flex items-center justify-between gap-2">
+                <div className="sm:col-span-2 xl:col-span-1 bg-surface-container-low rounded-xl p-space-md flex items-center justify-between gap-2">
                   <div className="flex items-center gap-space-sm min-w-0">
                     <MaterialIcon
                       name="directions_run"
@@ -638,7 +638,7 @@ export const SettingsPage: React.FC = () => {
                       Preserves explicit False vs Unknown
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-sm">
+                  <div className="grid-auto-cards-sm gap-space-sm">
                     {TRI_STATE_FIELDS.map((item) => {
                       const val = household.triState?.[item.key] ?? null;
                       return (
@@ -696,7 +696,7 @@ export const SettingsPage: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-sm">
+                <div className="grid-auto-cards-sm gap-space-sm">
                   <div className="bg-surface-container-low rounded-xl p-space-md flex items-center justify-between">
                     <div className="flex items-center gap-space-sm min-w-0">
                       <MaterialIcon name="mode_fan" className="text-xl text-primary" />
@@ -728,7 +728,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
 
                   {guestZone?.isPaired && (
-                    <div className="bg-surface-container-low rounded-xl p-space-md flex items-center justify-between sm:col-span-2">
+                    <div className="bg-surface-container-low rounded-xl p-space-md flex items-center justify-between">
                       <div className="flex items-center gap-space-sm min-w-0">
                         <MaterialIcon name="sensors" className="text-xl text-primary" />
                         <div className="flex flex-col min-w-0">
@@ -749,7 +749,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Right Column (5 cols) */}
-          <div className="lg:col-span-5 flex flex-col gap-space-lg">
+          <div className="lg:col-span-5 grid grid-cols-1 md:grid-cols-2 lg:flex lg:flex-col gap-space-lg min-w-0">
             {/* 2. Saved Location */}
             <section className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm flex flex-col">
               <div className="w-full h-40 relative">
@@ -1063,8 +1063,8 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ==================== MOBILE VIEW (< lg) ==================== */}
-      <div className="lg:hidden flex flex-col w-full pb-10">
+      {/* ==================== MOBILE VIEW (< md) ==================== */}
+      <div className="md:hidden flex flex-col w-full pb-10">
         {/* Top Action & Title Bar */}
         <div className="px-margin pt-4 pb-2 flex items-center justify-between">
           <div className="flex flex-col min-w-0">

@@ -183,6 +183,23 @@
   scrollbar-width: none;
 }
 
+@layer utilities {
+  .grid-auto-cards-sm {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  }
+
+  .grid-auto-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  }
+
+  .grid-auto-cards-lg {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  }
+}
+
 /* Subtle Botanical Animations */
 @keyframes floatingLeaf {
   0%,

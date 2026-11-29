@@ -282,37 +282,43 @@ export const AuthAccountPanel: React.FC<AuthAccountPanelProps> = ({
           }}
           className="flex flex-col gap-space-sm"
         >
-          {mode === 'register' && (
+          <div
+            className={`grid grid-cols-1 ${
+              !compact ? (mode === 'register' ? 'md:grid-cols-3' : 'md:grid-cols-2') : ''
+            } gap-space-sm`}
+          >
+            {mode === 'register' && (
+              <input
+                type="text"
+                required
+                minLength={1}
+                maxLength={64}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Display name"
+                className="min-w-0 bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+              />
+            )}
             <input
-              type="text"
+              type="email"
               required
-              minLength={1}
-              maxLength={64}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Display name"
-              className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email address"
+              className="min-w-0 bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
             />
-          )}
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email address"
-            className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
-          />
-          <input
-            type="password"
-            required
-            minLength={mode === 'register' ? 12 : 1}
-            maxLength={128}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={mode === 'register' ? 'Password (min 12 characters)' : 'Password'}
-            className="bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
-          />
-          <div className="flex items-center justify-between gap-2 pt-1">
+            <input
+              type="password"
+              required
+              minLength={mode === 'register' ? 12 : 1}
+              maxLength={128}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={mode === 'register' ? 'Password (min 12 characters)' : 'Password'}
+              className="min-w-0 bg-surface-container-low rounded-lg px-3 py-2 font-body-sm text-body-sm text-on-surface focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <button
               type="button"
               onClick={() => switchMode('verify')}

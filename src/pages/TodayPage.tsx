@@ -3,6 +3,7 @@ import { AqiTrendChart } from '../components/charts/AqiTrendChart';
 import { BotanicalImage } from '../components/common/BotanicalImage';
 import { BreezeLines, LeafWatermark } from '../components/common/LeafAccent';
 import { MaterialIcon } from '../components/common/MaterialIcon';
+import { PageContainer } from '../components/layout/PageContainer';
 import { useAira } from '../context/AiraContext';
 import { ASSETS, INITIAL_PRIORITIES, POPULAR_LOCATIONS } from '../data/mockData';
 import type { HourlyForecastPoint } from '../types/aira';
@@ -152,10 +153,10 @@ export const TodayPage: React.FC = () => {
   const activeRecommendations = isLive ? liveRecommendations?.all ?? [] : [];
 
   return (
-    <div className="flex flex-col w-full">
-      {/* ==================== DESKTOP TODAY DASHBOARD (lg+) ==================== */}
-      <div className="hidden lg:flex flex-col w-full pb-margin-lg">
-        <div className="relative w-full max-w-7xl mx-auto flex flex-col gap-space-xl">
+    <div className="flex flex-col w-full min-w-0">
+      {/* ==================== DESKTOP TODAY DASHBOARD (md+) ==================== */}
+      <div className="hidden md:flex flex-col w-full min-w-0 pb-margin-lg">
+        <PageContainer className="relative gap-space-xl pt-space-md">
           {/* Top Editorial Header & Environmental Metadata Strip */}
           <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md pt-space-md relative">
             <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden rounded-2xl">
@@ -346,9 +347,9 @@ export const TodayPage: React.FC = () => {
           )}
 
           {/* Main Asymmetric Dashboard Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-xl items-start">
-            {/* Primary Core Flow (Left & Center: 8 columns) */}
-            <div className="lg:col-span-8 flex flex-col gap-space-xl">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-space-xl items-start">
+            {/* Primary Core Flow (Left & Center: 8 columns on xl+, full width at md-lg) */}
+            <div className="xl:col-span-8 flex flex-col gap-space-xl min-w-0">
               {/* Hero Air Quality Diagnostic Card */}
               <section className="relative overflow-hidden rounded-2xl bg-surface-container-lowest p-space-lg shadow-sm flex flex-col gap-space-lg">
                 <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
@@ -436,7 +437,7 @@ export const TodayPage: React.FC = () => {
                         </div>
 
                         {/* Measured Ground Station Highlight Capsule */}
-                        <div className="flex flex-col justify-center px-space-md py-space-sm rounded-xl bg-surface-container-low max-w-xs">
+                        <div className="flex flex-col justify-center px-space-md py-space-sm rounded-xl bg-surface-container-low sm:min-w-[220px]">
                           <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-medium">
                             {liveEnv.groundStation.pm25?.value != null
                               ? 'Measured Station PM2.5'
@@ -614,7 +615,7 @@ export const TodayPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex flex-col justify-center px-space-md py-space-sm rounded-xl bg-surface-container-low max-w-xs">
+                      <div className="flex flex-col justify-center px-space-md py-space-sm rounded-xl bg-surface-container-low sm:min-w-[220px]">
                         <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-medium">
                           Dominant Vector
                         </span>
@@ -765,7 +766,7 @@ export const TodayPage: React.FC = () => {
                     </div>
 
                     {/* Stepped Timeline Horizon */}
-                    <div className="grid grid-cols-6 gap-space-xs pt-space-md">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-space-xs pt-space-lg">
                       {hourlyForecast.map((point) => {
                         const val = forecastMetric === 'aqi' ? point.aqi : point.pm25;
                         const maxVal = forecastMetric === 'aqi' ? 200 : 110;
@@ -783,7 +784,7 @@ export const TodayPage: React.FC = () => {
                             className="flex flex-col items-center gap-space-xs text-center group cursor-pointer relative focus:outline-none"
                           >
                             {point.isCurrent && (
-                              <div className="absolute -top-3 px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-sm text-[10px] uppercase font-bold tracking-wider">
+                              <div className="absolute -top-4 px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-sm text-[10px] uppercase font-bold tracking-wider">
                                 Now
                               </div>
                             )}
@@ -951,7 +952,7 @@ export const TodayPage: React.FC = () => {
                         'No specific actions triggered for the current conditions and household profile.'}
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-space-sm">
+                    <div className="grid-auto-cards-lg gap-space-md">
                       {activeRecommendations.slice(0, 5).map((rec) => {
                         const isDone = completedPriorityIds.includes(rec.id);
                         const isExpanded = expandedRecId === rec.id;
@@ -959,7 +960,7 @@ export const TodayPage: React.FC = () => {
                         return (
                           <article
                             key={rec.id}
-                            className="relative overflow-hidden flex flex-col gap-space-sm p-space-md rounded-2xl bg-surface-container-lowest shadow-sm hover:shadow-md transition-shadow"
+                            className="relative overflow-hidden flex flex-col justify-between gap-space-sm p-space-md rounded-2xl bg-surface-container-lowest shadow-sm hover:shadow-md transition-shadow"
                           >
                             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-md">
                               <div className="flex items-start gap-space-md">
@@ -1057,14 +1058,14 @@ export const TodayPage: React.FC = () => {
                         );
                       })}
                       {liveRecommendations && liveRecommendations.safetyDisclaimers.length > 0 && (
-                        <p className="font-label-sm text-label-sm text-on-surface-variant px-1">
+                        <p className="col-span-full font-label-sm text-label-sm text-on-surface-variant px-1">
                           {liveRecommendations.safetyDisclaimers[0]}
                         </p>
                       )}
                     </div>
                   )
                 ) : (
-                  <div className="flex flex-col gap-space-sm">
+                  <div className="grid-auto-cards-lg gap-space-md">
                     {INITIAL_PRIORITIES.map((item) => {
                       const isDone =
                         item.actionType === 'purifier-boost'
@@ -1086,7 +1087,7 @@ export const TodayPage: React.FC = () => {
                       return (
                         <article
                           key={item.id}
-                          className="relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-md p-space-md rounded-2xl bg-surface-container-lowest shadow-sm hover:shadow-md transition-shadow"
+                          className="relative overflow-hidden flex flex-col justify-between gap-space-md p-space-md rounded-2xl bg-surface-container-lowest shadow-sm hover:shadow-md transition-shadow"
                         >
                           <div className="absolute right-0 top-0 w-32 h-full pointer-events-none z-0 opacity-10 flex items-center justify-end pr-2 text-secondary">
                             <LeafWatermark className="w-24 h-24" />
@@ -1234,8 +1235,8 @@ export const TodayPage: React.FC = () => {
               </section>
             </div>
 
-            {/* Right Column: Family Air Briefing & Household Companion Panel (4 columns) */}
-            <aside className="lg:col-span-4 flex flex-col gap-space-xl">
+            {/* Right Column: Family Air Briefing & Household Companion Panel (4 columns on xl+, 2-col grid on md-lg) */}
+            <aside className="xl:col-span-4 grid grid-cols-1 md:grid-cols-2 xl:flex xl:flex-col gap-space-lg min-w-0">
               {/* Family Health Profiles Card */}
               <div className="p-space-lg rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col gap-space-md">
                 <div className="flex items-center justify-between">
@@ -1428,11 +1429,11 @@ export const TodayPage: React.FC = () => {
               </button>
             </aside>
           </div>
-        </div>
+        </PageContainer>
       </div>
 
-      {/* ==================== MOBILE TODAY SCREEN (< lg) ==================== */}
-      <div className="lg:hidden flex flex-col w-full pb-8 px-4 gap-4 max-w-md mx-auto">
+      {/* ==================== MOBILE TODAY SCREEN (< md) ==================== */}
+      <div className="md:hidden flex flex-col w-full pb-8 px-4 gap-4">
         {isLive && envStatus === 'error' && envError && (
           <div className="rounded-xl bg-error-container/80 text-on-error-container p-4 flex flex-col gap-2">
             <div className="font-label-md text-label-md font-bold">
@@ -1499,11 +1500,11 @@ export const TodayPage: React.FC = () => {
                 <MaterialIcon name="wb_twilight" className="text-secondary text-[18px]" />
               </div>
               <div className="flex flex-col min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-label-md text-label-md text-primary font-semibold">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label-md text-label-md text-primary font-semibold truncate">
                     {isLive ? 'Forecast Dispersion Window' : 'Cleanest Window Today'}
                   </span>
-                  <span className="font-label-sm text-label-sm text-secondary font-bold">
+                  <span className="font-label-sm text-label-sm text-secondary font-bold shrink-0">
                     {isLive && optimalPoint ? optimalPoint.time : '14:00 – 16:00'}
                   </span>
                 </div>
@@ -1732,7 +1733,7 @@ export const TodayPage: React.FC = () => {
           aria-label="Low-Exposure School Route"
           className="fixed inset-0 z-50 bg-primary/40 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-surface-container-lowest p-6 shadow-xl flex flex-col gap-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-surface-container-lowest p-6 shadow-xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider">
                 Transit Defense · Sample Route Brief
@@ -1787,7 +1788,7 @@ export const TodayPage: React.FC = () => {
           aria-label="Export Family Air Briefing"
           className="fixed inset-0 z-50 bg-primary/40 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-surface-container-lowest p-6 shadow-xl flex flex-col gap-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-surface-container-lowest p-6 shadow-xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="font-label-sm text-label-sm text-secondary uppercase tracking-wider">
                 Family Air Report

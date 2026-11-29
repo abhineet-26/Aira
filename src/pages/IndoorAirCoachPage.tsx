@@ -73,8 +73,8 @@ export const IndoorAirCoachPage: React.FC = () => {
 
   return (
     <div className="flex flex-col w-full">
-      {/* ==================== DESKTOP INDOOR AIR COACH (lg+) ==================== */}
-      <div className="hidden lg:flex flex-col w-full gap-space-xl pb-space-xl max-w-7xl mx-auto pt-space-md">
+      {/* ==================== DESKTOP INDOOR AIR COACH (md+) ==================== */}
+      <div className="hidden md:flex flex-col w-full min-w-0 gap-space-xl pb-space-xl pt-space-md">
         {/* Section 1: Ventilation Guidance & Botanical Science Note */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-stretch">
           <div className="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-lg relative overflow-hidden">
@@ -119,7 +119,7 @@ export const IndoorAirCoachPage: React.FC = () => {
 
             {/* 24h Outdoor vs Indoor Chart */}
             <div className="bg-surface-container-low rounded-xl p-space-md flex flex-col gap-space-sm">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-label-md text-label-md text-primary">
                   24h Outdoor vs. Indoor Forecast
                 </span>
@@ -133,8 +133,8 @@ export const IndoorAirCoachPage: React.FC = () => {
                   </span>
                 </div>
               </div>
-              <div className="w-full h-24">
-                <svg className="w-full h-full overflow-visible" fill="none" viewBox="0 0 600 100">
+              <div className="w-full h-24 overflow-hidden">
+                <svg className="w-full h-full" fill="none" viewBox="0 0 600 100">
                   <line
                     className="text-surface-variant"
                     stroke="currentColor"
@@ -277,7 +277,7 @@ export const IndoorAirCoachPage: React.FC = () => {
               </div>
               <form
                 onSubmit={(e) => void handleLogObservation(e)}
-                className="grid grid-cols-1 sm:grid-cols-5 gap-space-sm"
+                className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-space-sm"
               >
                 <input
                   type="text"
@@ -333,7 +333,7 @@ export const IndoorAirCoachPage: React.FC = () => {
               No indoor room observations recorded yet. Live mode does not fabricate simulated room sensor readings.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-space-md">
+            <div className="grid-auto-cards-sm gap-space-md">
               {indoorZones.map((zone) => {
                 if (zone.classification === 'unavailable' && !zone.isPersistedBackend) {
                   return (
@@ -476,7 +476,7 @@ export const IndoorAirCoachPage: React.FC = () => {
 
         {/* Section 3: 3 Most Useful Actions Now + Everyday Air Habits */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-space-xl items-start">
-          <div className="lg:col-span-5 flex flex-col gap-space-md">
+          <div className="lg:col-span-5 flex flex-col gap-space-md min-w-0">
             <div className="flex flex-col gap-space-xs">
               <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
                 02 / Priority Queue
@@ -521,7 +521,7 @@ export const IndoorAirCoachPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-lg">
+          <div className="lg:col-span-7 min-w-0 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-lg">
             <div className="flex items-center justify-between flex-wrap gap-space-md">
               <div className="flex flex-col gap-space-xs">
                 <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
@@ -555,7 +555,7 @@ export const IndoorAirCoachPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+            <div className="grid-auto-cards-sm gap-space-md">
               {filteredHabits.map((hab) => (
                 <div
                   key={hab.id}
@@ -575,8 +575,8 @@ export const IndoorAirCoachPage: React.FC = () => {
         </section>
       </div>
 
-      {/* ==================== MOBILE INDOOR AIR COACH (< lg) ==================== */}
-      <div className="lg:hidden flex flex-col w-full px-margin pb-space-lg gap-space-lg">
+      {/* ==================== MOBILE INDOOR AIR COACH (< md) ==================== */}
+      <div className="md:hidden flex flex-col w-full px-margin pb-space-lg gap-space-lg">
         {/* Ventilation Window Banner */}
         <section className="w-full rounded-xl bg-surface-container-low p-space-md shadow-sm relative overflow-hidden mt-2">
           <div className="flex items-start justify-between gap-space-sm mb-space-sm">

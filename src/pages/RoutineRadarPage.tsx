@@ -52,11 +52,11 @@ export const RoutineRadarPage: React.FC = () => {
 
   return (
     <div className="flex flex-col w-full">
-      {/* ==================== DESKTOP ROUTINE RADAR (lg+) ==================== */}
-      <div className="hidden lg:flex flex-col w-full max-w-7xl mx-auto pb-margin-lg">
+      {/* ==================== DESKTOP ROUTINE RADAR (md+) ==================== */}
+      <div className="hidden md:flex flex-col w-full min-w-0 pb-margin-lg">
         {/* Top Hero Split */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-stretch pt-space-md pb-space-xl">
-          <div className="lg:col-span-5 flex flex-col justify-between gap-space-lg">
+          <div className="lg:col-span-5 flex flex-col justify-between gap-space-lg min-w-0">
             <div className="flex flex-col gap-space-sm">
               <div className="flex items-center gap-space-sm">
                 <span className="font-label-sm text-label-sm text-secondary uppercase tracking-widest">
@@ -105,7 +105,7 @@ export const RoutineRadarPage: React.FC = () => {
           </div>
 
           {/* Trajectory Card */}
-          <div className="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md relative overflow-hidden">
+          <div className="lg:col-span-7 min-w-0 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col justify-between gap-space-md relative overflow-hidden">
             {isLive && envStatus === 'error' && envError ? (
               <div className="flex flex-col gap-space-sm p-space-md rounded-xl bg-error-container/70 text-on-error-container">
                 <span className="font-headline-sm text-headline-sm">
@@ -179,7 +179,7 @@ export const RoutineRadarPage: React.FC = () => {
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
                       Open-Meteo Forecast Horizon (PM2.5 µg/m³ · Not Indian CPCB NAQI)
                     </span>
-                    <div className="grid grid-cols-6 gap-space-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-space-xs">
                       {hourlyForecast.map((pt) => (
                         <div
                           key={pt.time}
@@ -240,7 +240,7 @@ export const RoutineRadarPage: React.FC = () => {
                 </div>
 
                 <div className="w-full pt-space-sm">
-                  <div className="flex items-center justify-between mb-space-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-space-xs">
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
                       Hourly AQI Trajectory (06:00 – 22:00) · Click points to inspect
                     </span>
@@ -248,9 +248,9 @@ export const RoutineRadarPage: React.FC = () => {
                       {selectedPoint.label} · {selectedPoint.aqi} AQI ({selectedPoint.status})
                     </span>
                   </div>
-                  <div className="w-full h-32 relative">
+                  <div className="w-full h-32 relative overflow-hidden">
                     <svg
-                      className="w-full h-full overflow-visible"
+                      className="w-full h-full"
                       preserveAspectRatio="none"
                       viewBox="0 0 600 120"
                     >
@@ -364,9 +364,9 @@ export const RoutineRadarPage: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-space-lg">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-space-lg">
                 {/* Exposure Protection Column */}
-                <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+                <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="font-headline-sm text-headline-sm text-primary">
                       Exposure Protection
@@ -380,7 +380,7 @@ export const RoutineRadarPage: React.FC = () => {
                       {liveRecommendations?.emptyReason || 'No exposure-protection rules active.'}
                     </p>
                   ) : (
-                    <div className="flex flex-col gap-space-sm">
+                    <div className="grid-auto-cards-sm gap-space-sm">
                       {liveRecommendations?.exposureProtection.map((rec) => (
                         <div
                           key={rec.id}
@@ -424,7 +424,7 @@ export const RoutineRadarPage: React.FC = () => {
                       No emissions-reduction rules active for current household commute/fuel inputs.
                     </p>
                   ) : (
-                    <div className="flex flex-col gap-space-sm">
+                    <div className="grid-auto-cards-sm gap-space-sm">
                       {liveRecommendations?.emissionsReduction.map((rec) => (
                         <div
                           key={rec.id}
@@ -480,10 +480,10 @@ export const RoutineRadarPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+          <div className="grid-auto-cards-lg gap-space-lg">
             {/* Original Routine */}
             <div
-              className={`lg:col-span-6 bg-surface-container rounded-xl p-space-lg flex flex-col gap-space-md transition-all ${
+              className={`min-w-0 bg-surface-container rounded-xl p-space-lg flex flex-col gap-space-md transition-all ${
                 compareHighlight ? 'ring-2 ring-error/40' : ''
               }`}
             >
@@ -531,7 +531,7 @@ export const RoutineRadarPage: React.FC = () => {
 
             {/* Suggested Routine */}
             <div
-              className={`lg:col-span-6 bg-primary-container text-on-primary rounded-xl p-space-lg flex flex-col gap-space-md transition-all ${
+              className={`min-w-0 bg-primary-container text-on-primary rounded-xl p-space-lg flex flex-col gap-space-md transition-all ${
                 routineApplied || compareHighlight ? 'shadow-xl ring-2 ring-secondary-fixed' : 'shadow-md'
               }`}
             >
@@ -585,7 +585,7 @@ export const RoutineRadarPage: React.FC = () => {
               Suggested Windows by Activity
             </h2>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md">
+          <div className="grid-auto-cards-sm gap-space-md">
             {ACTIVITY_WINDOWS.map((win) => {
               const iconClasses =
                 win.tone === 'secondary'
@@ -637,7 +637,7 @@ export const RoutineRadarPage: React.FC = () => {
 
         {/* Practical Swaps + Honest Trade-Offs */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg pb-space-xl">
-          <div className="lg:col-span-7 flex flex-col gap-space-md">
+          <div className="lg:col-span-7 flex flex-col gap-space-md min-w-0">
             <div className="flex flex-col gap-space-xs">
               <span className="font-label-sm text-label-sm text-secondary uppercase tracking-widest">
                 Low-Emission Alternatives
@@ -646,7 +646,7 @@ export const RoutineRadarPage: React.FC = () => {
                 Practical Swaps for Today
               </h2>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+            <div className="grid-auto-cards-sm gap-space-md">
               <div className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm flex flex-col">
                 <BotanicalImage
                   src={ASSETS.greenPathway}
@@ -687,7 +687,7 @@ export const RoutineRadarPage: React.FC = () => {
           </div>
 
           {/* Honest Trade-offs Panel */}
-          <div className="lg:col-span-5 bg-surface-container rounded-xl p-space-lg flex flex-col justify-between gap-space-md relative overflow-hidden">
+          <div className="lg:col-span-5 min-w-0 bg-surface-container rounded-xl p-space-lg flex flex-col justify-between gap-space-md relative overflow-hidden">
             <div className="absolute left-0 top-0 bottom-0 w-1 bg-secondary" />
             <div className="flex flex-col gap-space-md pl-space-sm">
               <div className="flex items-center gap-space-sm">
@@ -726,8 +726,8 @@ export const RoutineRadarPage: React.FC = () => {
         </section>
       </div>
 
-      {/* ==================== MOBILE ROUTINE RADAR (< lg) ==================== */}
-      <div className="lg:hidden flex flex-col w-full pb-20">
+      {/* ==================== MOBILE ROUTINE RADAR (< md) ==================== */}
+      <div className="md:hidden flex flex-col w-full pb-20">
         <section className="px-margin pt-4 pb-2">
           <div className="flex items-center gap-2 mb-1.5">
             <div className="w-6 h-6 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container">
@@ -777,8 +777,8 @@ export const RoutineRadarPage: React.FC = () => {
                   </span>
                 </div>
               </div>
-              <div className="text-right">
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm">
+              <div className="text-right shrink-0">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-sm text-label-sm whitespace-nowrap">
                   <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-ping" />
                   Window 14:00–16:00
                 </span>
@@ -1110,7 +1110,7 @@ export const RoutineRadarPage: React.FC = () => {
           <button
             type="button"
             onClick={toggleRoutineApplied}
-            className={`flex-1 py-3 px-space-lg rounded-full font-headline-sm text-headline-sm flex items-center justify-center gap-2 shadow-md transition-colors ${
+            className={`flex-1 min-w-0 py-2.5 px-space-md rounded-full font-label-md text-label-md sm:font-headline-sm sm:text-headline-sm flex items-center justify-center gap-2 shadow-md transition-colors ${
               routineApplied
                 ? 'bg-secondary text-on-secondary'
                 : 'bg-primary-container text-on-primary'

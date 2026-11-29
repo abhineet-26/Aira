@@ -29,7 +29,14 @@ export const AqiTrendChart: React.FC<AqiTrendChartProps> = ({
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!el) return;
+
+    const initialWidth = Math.round(el.getBoundingClientRect().width);
+    if (initialWidth > 0) {
+      setWidth(initialWidth);
+    }
+
+    if (typeof ResizeObserver === 'undefined') return;
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -114,7 +121,12 @@ export const AqiTrendChart: React.FC<AqiTrendChartProps> = ({
     if (!chartGeometry) return;
 
     if (xAxisRef.current) {
-      const tickIndices = compact ? [0, 6, 12, 18, data.length - 1] : [0, 4, 8, 12, 16, 20, data.length - 1];
+      const tickIndices =
+        width < 400
+          ? [0, 8, 16, data.length - 1]
+          : compact || width < 640
+          ? [0, 6, 12, 18, data.length - 1]
+          : [0, 4, 8, 12, 16, 20, data.length - 1];
       const axisBottom = d3
         .axisBottom(chartGeometry.xScale)
         .tickValues(tickIndices.filter((i) => i >= 0 && i < data.length))
@@ -262,14 +274,14 @@ export const AqiTrendChart: React.FC<AqiTrendChartProps> = ({
       </div>
 
       {/* D3 SVG Canvas */}
-      <div ref={containerRef} className="w-full overflow-hidden">
+      <div ref={containerRef} className="w-full max-w-full overflow-hidden">
         <svg
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label="24-hour AQI trend line chart rendered with D3"
-          className="block w-full select-none overflow-visible"
+          className="block w-full max-w-full select-none overflow-hidden"
         >
           <defs>
             <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">

@@ -82,7 +82,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   return (
     <div className="min-h-screen bg-surface text-on-surface flex flex-col">
       {/* Desktop Left Sidebar (lg+) */}
-      <aside className="hidden lg:flex fixed left-0 top-0 h-full w-72 bg-surface-container-low z-50 flex-col justify-between p-space-md shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+      <aside className="hidden lg:flex fixed left-0 top-0 h-full lg:w-64 xl:w-72 bg-surface-container-low z-50 flex-col justify-between p-space-md shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="flex flex-col gap-space-lg">
           {/* Brand Lockup */}
           <button
@@ -297,9 +297,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </aside>
 
       {/* Main Content Wrapper */}
-      <div className="lg:pl-72 flex-1 flex flex-col">
+      <div className="lg:pl-64 xl:pl-72 flex-1 flex flex-col min-w-0">
         {/* Desktop Top Workspace Bar */}
-        <header className="hidden lg:flex fixed top-0 left-72 right-0 h-16 bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 items-center justify-between px-space-xl">
+        <header className="hidden lg:flex fixed top-0 lg:left-64 xl:left-72 right-0 h-16 bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 items-center justify-between gap-space-md px-space-lg xl:px-space-xl">
           <div className="flex items-center gap-space-md">
             <AiraLogo className="h-8 w-8" />
             <span className="font-headline-sm text-headline-sm text-primary whitespace-nowrap">
@@ -352,7 +352,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   dataMode === 'live' && envStatus === 'error' ? 'text-error' : 'text-secondary'
                 }`}
               />
-              <span>{headerPillLabel}</span>
+              <span className="max-w-[240px] xl:max-w-none truncate">{headerPillLabel}</span>
             </button>
 
             <button
@@ -380,7 +380,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             {/* Notifications Popover */}
             {notificationsOpen && (
-              <div className="absolute right-0 top-12 w-80 rounded-2xl bg-surface-container-lowest shadow-lg border border-surface-variant p-space-md z-50 flex flex-col gap-space-sm">
+              <div className="absolute right-0 top-12 w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-surface-container-lowest shadow-lg border border-surface-variant p-space-md z-50 flex flex-col gap-space-sm">
                 <div className="flex items-center justify-between">
                   <span className="font-label-md text-label-md text-primary">
                     Air &amp; Routine Alerts
@@ -468,7 +468,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       : 'bg-secondary animate-pulse'
                   }`}
                 />
-                <span className="font-label-sm text-label-sm truncate max-w-[120px]">
+                <span className="font-label-sm text-label-sm truncate max-w-[130px] sm:max-w-[260px] md:max-w-[360px]">
                   {mobilePillLabel}
                 </span>
               </button>
@@ -511,7 +511,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
 
             {notificationsOpen && (
-              <div className="absolute right-4 top-16 w-72 rounded-2xl bg-surface-container-lowest shadow-lg border border-surface-variant p-space-md z-50 flex flex-col gap-space-sm">
+              <div className="absolute right-4 top-16 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-surface-container-lowest shadow-lg border border-surface-variant p-space-md z-50 flex flex-col gap-space-sm">
                 <div className="flex items-center justify-between">
                   <span className="font-label-md text-label-md text-primary">
                     Family Air Alerts
@@ -556,7 +556,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </header>
 
         {/* Main Scrollable Viewport */}
-        <main className="relative pt-16 pb-24 lg:pb-margin-lg bg-surface w-full lg:px-space-xl min-h-screen">
+        <main className="relative pt-16 pb-24 lg:pb-margin-lg bg-surface w-full min-w-0 px-0 md:px-space-lg lg:px-space-lg xl:px-space-xl 2xl:px-10 overflow-x-clip min-h-screen">
           {children}
         </main>
       </div>
